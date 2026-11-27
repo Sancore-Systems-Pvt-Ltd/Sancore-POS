@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: sancore_pos_test
+      DB_USERNAME: sancore_pos_test
+      DB_PASSWORD: ci-only-test-password
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: sancore_pos_test
+          MYSQL_USER: sancore_pos_test
+          MYSQL_PASSWORD: ci-only-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysql -h 127.0.0.1 -u sancore_pos_test -pci-only-test-password -D sancore_pos_test -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_mysql, zip
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: composer check-platform-reqs
+      - run: npm install --global npm@11.20.0
+      - run: npm ci --strict-allow-scripts
+      - run: cp .env.testing.example .env.testing
+      - run: php artisan key:generate --env=testing
+      - run: php artisan migrate --env=testing --force
+      - run: php artisan test
+      - run: php vendor/bin/pint --test
+      - run: npm run typecheck
+      - run: npm run build
