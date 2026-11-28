@@ -14,7 +14,9 @@ class ExampleTest extends TestCase
         $this->withoutVite()
             ->get('/')
             ->assertOk()
-            ->assertSee('id="welcome-root"', false)
+            ->assertSee('Retail point of sale')
+            ->assertSee('id="plans"', false)
+            ->assertDontSee('React Test')
             ->assertSee('name="csrf-token"', false);
     }
 

@@ -16,6 +16,7 @@ The lock files define the dependency versions. The foundation uses Laravel 12.74
 - [Module boundaries](docs/architecture/module-boundaries.md)
 - [Database and posting conventions](docs/architecture/database-conventions.md)
 - [Security and logging](docs/architecture/security-and-logging.md)
+- [Business setup acceptance](docs/development/business-setup-acceptance.md)
 - [Contributing and review](CONTRIBUTING.md)
 - [Coding standards](docs/development/coding-standards.md)
 - [POS requirement diagrams](docs/diagrams/POS)
