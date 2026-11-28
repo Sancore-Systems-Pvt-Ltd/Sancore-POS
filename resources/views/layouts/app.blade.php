@@ -11,6 +11,7 @@
           content="{{ csrf_token() }}">
 
     <title>@yield('title', 'SanCore POS')</title>
+    @stack('head')
 
     @viteReactRefresh
     @vite([
