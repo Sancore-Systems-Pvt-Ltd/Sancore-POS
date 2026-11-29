@@ -2,12 +2,15 @@
 
 namespace App\Organization\Http;
 
+use App\Domain\Identity\Enums\RoleCode;
+use App\Domain\Identity\Services\AuthorizationService;
 use App\Models\User;
 use App\Organization\ReceiptPrintConfiguration;
 use App\Organization\SetupAudit;
 use App\Organization\SetupPosting;
 use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -17,12 +20,26 @@ use Throwable;
 
 class SetupController
 {
-    public function show(): View
+    public function show(Request $request, AuthorizationService $authorization): View
     {
-        $locations = DB::table('locations')->orderBy('code')->get()->keyBy('id');
-        $registers = DB::table('registers')->orderBy('location_id')->orderBy('code')->get();
-        $registerStaff = DB::table('register_staff')->get();
-        $cashierIds = DB::table('cashier_roles')->pluck('user_id')->all();
+        $globalAccess = $authorization->hasRole($request->user(), RoleCode::Administrator);
+        $locationQuery = DB::table('locations')->orderBy('code');
+        $registerQuery = DB::table('registers')->orderBy('location_id')->orderBy('code');
+        if (! $globalAccess) {
+            $locationQuery->join('location_staff', 'location_staff.location_id', '=', 'locations.id')
+                ->where('location_staff.user_id', $request->user()->id)
+                ->select('locations.*');
+            $registerQuery->join('register_staff', 'register_staff.register_id', '=', 'registers.id')
+                ->where('register_staff.user_id', $request->user()->id)
+                ->select('registers.*');
+        }
+        $locations = $locationQuery->get()->keyBy('id');
+        $registers = $registerQuery->get();
+        $registerStaff = DB::table('register_staff')->whereIn('register_id', $registers->pluck('id'))->get();
+        $cashierIds = DB::table('role_assignments')
+            ->join('roles', 'roles.id', '=', 'role_assignments.role_id')
+            ->where('roles.code', RoleCode::Cashier->value)
+            ->pluck('role_assignments.user_id')->all();
         $settings = DB::table('business_settings')->where('id', 1)->first();
         $tenders = DB::table('tenders')->orderBy('code')->get();
         $activeRegisters = $registers->filter(
@@ -38,8 +55,13 @@ class SetupController
             'settings' => $settings,
             'locations' => $locations->values(),
             'registers' => $registers,
-            'staff' => User::query()->orderBy('name')->get(['id', 'name', 'email'])->keyBy('id'),
-            'locationStaff' => DB::table('location_staff')->get(),
+            'staff' => ($globalAccess
+                ? User::query()
+                : User::query()->whereIn(
+                    'id',
+                    DB::table('location_staff')->whereIn('location_id', $locations->keys())->select('user_id'),
+                ))->orderBy('name')->get(['id', 'name', 'email'])->keyBy('id'),
+            'locationStaff' => DB::table('location_staff')->whereIn('location_id', $locations->keys())->get(),
             'registerStaff' => $registerStaff,
             'hasActiveRegister' => $activeRegisters->isNotEmpty(),
             'hasActiveRegisterAssignment' => $activeRegisters->contains(
@@ -49,7 +71,10 @@ class SetupController
             'activeRegisters' => $activeRegisters,
             'verifiedRegisters' => $verifiedRegisters->keyBy('id'),
             'cashierIds' => $cashierIds,
-            'managerIds' => DB::table('store_manager_roles')->pluck('user_id')->all(),
+            'managerIds' => DB::table('role_assignments')
+                ->join('roles', 'roles.id', '=', 'role_assignments.role_id')
+                ->where('roles.code', RoleCode::StoreManager->value)
+                ->pluck('role_assignments.user_id')->all(),
             'auditEvents' => DB::table('setup_audit_events')->latest('id')->limit(20)->get(),
             'hasAssignedCashier' => $registerStaff->whereIn('register_id', $activeRegisters->pluck('id'))
                 ->whereIn('user_id', $cashierIds)->isNotEmpty(),
@@ -117,23 +142,53 @@ class SetupController
         return $this->saved('Location created.');
     }
 
-    public function updateLocation(SetupRequest $request, int $location): RedirectResponse
-    {
+    public function updateLocation(
+        SetupRequest $request,
+        int $location,
+        AuthorizationService $authorization,
+    ): RedirectResponse {
+        abort_unless($authorization->allows($request->user(), 'organization.locations.update', $location), 403);
         $this->updateRecord('locations', 'location', $location, $request->validated(), $request->user()->id);
 
         return $this->saved('Location updated.');
     }
 
-    public function storeRegister(SetupRequest $request): RedirectResponse
+    public function storeRegister(SetupRequest $request, AuthorizationService $authorization): RedirectResponse
     {
+        abort_unless(
+            $authorization->allows(
+                $request->user(),
+                'organization.registers.create',
+                (int) $request->validated('location_id'),
+            ),
+            403,
+        );
         $this->createRecord('registers', 'register', $request->validated(), $request->user()->id);
 
         return $this->saved('Register created.');
     }
 
-    public function updateRegister(SetupRequest $request, int $register): RedirectResponse
-    {
+    public function updateRegister(
+        SetupRequest $request,
+        int $register,
+        AuthorizationService $authorization,
+    ): RedirectResponse {
         $data = $request->validated();
+        $current = DB::table('registers')->find($register);
+        abort_if($current === null, 404);
+        abort_unless(
+            $authorization->allows(
+                $request->user(),
+                'organization.registers.update',
+                (int) $current->location_id,
+                $register,
+            ) && $authorization->allows(
+                $request->user(),
+                'organization.registers.update',
+                (int) $data['location_id'],
+            ),
+            403,
+        );
         DB::transaction(function () use ($register, $data, $request) {
             $record = DB::table('registers')->where('id', $register);
             $current = $record->lockForUpdate()->first();

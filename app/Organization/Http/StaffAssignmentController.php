@@ -2,6 +2,8 @@
 
 namespace App\Organization\Http;
 
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Services\AuthorizationService;
 use App\Models\User;
 use App\Organization\SetupAudit;
 use App\Shared\Exceptions\BusinessRuleException;
@@ -10,11 +12,24 @@ use Illuminate\Support\Facades\DB;
 
 class StaffAssignmentController
 {
-    public function update(StaffAssignmentRequest $request): RedirectResponse
-    {
+    public function update(
+        StaffAssignmentRequest $request,
+        AuthorizationService $authorization,
+    ): RedirectResponse {
         $data = $request->validated();
         $actorId = $request->user()->id;
         $remove = $request->isMethod('DELETE');
+        $register = isset($data['register_id']) ? DB::table('registers')->find($data['register_id']) : null;
+        $locationId = $register?->location_id ?? $data['location_id'];
+        abort_unless(
+            $authorization->allows(
+                $request->user(),
+                PermissionCode::ScopesAssign,
+                (int) $locationId,
+                $register?->id,
+            ),
+            403,
+        );
 
         DB::transaction(function () use ($data, $actorId, $remove) {
             // Serialize assignment changes for the same staff member.

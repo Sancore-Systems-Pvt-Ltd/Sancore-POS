@@ -2,6 +2,8 @@
 
 namespace App\Organization\Http;
 
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Services\AuthorizationService;
 use App\Organization\ReceiptPrintConfiguration;
 use App\Organization\SetupAudit;
 use App\Shared\Exceptions\BusinessRuleException;
@@ -12,9 +14,11 @@ use Illuminate\View\View;
 
 class ReceiptPrintCheckController
 {
-    public function show(int $register): View
+    public function __construct(private readonly AuthorizationService $authorization) {}
+
+    public function show(Request $request, int $register): View
     {
-        $receipt = $this->receipt($register);
+        $receipt = $this->receipt($request, $register);
 
         return view('organization.test-receipt', $receipt);
     }
@@ -27,7 +31,7 @@ class ReceiptPrintCheckController
         ]);
 
         DB::transaction(function () use ($request, $register, $data) {
-            $receipt = $this->receipt($register, lock: true);
+            $receipt = $this->receipt($request, $register, lock: true);
 
             if (! hash_equals($receipt['configurationHash'], $data['configuration_hash'])) {
                 throw new BusinessRuleException('Receipt settings changed. Open a new test receipt and print it again.');
@@ -47,7 +51,7 @@ class ReceiptPrintCheckController
             ->with('status', 'Test receipt printing confirmed.');
     }
 
-    private function receipt(int $registerId, bool $lock = false): array
+    private function receipt(Request $request, int $registerId, bool $lock = false): array
     {
         $settingsQuery = DB::table('business_settings')->where('id', 1);
         $registerQuery = DB::table('registers')->where('id', $registerId);
@@ -57,6 +61,12 @@ class ReceiptPrintCheckController
 
         $locationQuery = DB::table('locations')->where('id', $register->location_id);
         $location = ($lock ? $locationQuery->sharedLock() : $locationQuery)->first();
+        abort_unless($this->authorization->allows(
+            $request->user(),
+            PermissionCode::ReceiptsPrint,
+            (int) $register->location_id,
+            (int) $register->id,
+        ), 403);
 
         if (! $settings->business_name || ! $register->active || ! $location?->active) {
             throw new BusinessRuleException('Save business settings and choose an active register at an active location.');

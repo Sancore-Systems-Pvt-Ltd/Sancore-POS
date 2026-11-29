@@ -6,7 +6,7 @@
 <div class="mx-auto flex min-h-[80vh] max-w-md items-center px-6 py-12">
     <section class="w-full rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
         <p class="text-sm font-medium text-gray-600">SanCore POS</p>
-        <h1 class="mt-2 text-2xl font-semibold text-gray-900">Sign in to business setup</h1>
+        <h1 class="mt-2 text-2xl font-semibold text-gray-900">Staff sign in</h1>
 
         <form method="POST" action="{{ route('login.store') }}" class="mt-6 space-y-5">
             @csrf
@@ -26,6 +26,7 @@
                 Sign in
             </button>
         </form>
+        <a href="{{ route('password.request') }}" class="mt-5 inline-block text-sm text-gray-700 underline">Forgot password?</a>
         <a href="{{ url('/') }}" class="mt-5 inline-block text-sm text-gray-700 underline">Back to home</a>
     </section>
 </div>

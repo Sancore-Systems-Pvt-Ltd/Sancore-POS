@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Identity\Enums\RoleCode;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,12 @@ class SetupPostingTest extends TestCase
     {
         $admin = User::factory()->create();
         $cashier = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        DB::table('role_assignments')->insert([
+            'user_id' => $admin->id,
+            'role_id' => DB::table('roles')->where('code', RoleCode::Administrator->value)->value('id'),
+            'assigned_by' => null,
+            'assigned_at' => now(),
+        ]);
         $location = DB::table('locations')->insertGetId(['code' => 'MAIN', 'name' => 'Main']);
         $register = DB::table('registers')->insertGetId([
             'location_id' => $location, 'code' => 'FRONT', 'name' => 'Front counter',
