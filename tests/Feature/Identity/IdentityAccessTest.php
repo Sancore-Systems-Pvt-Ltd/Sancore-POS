@@ -161,7 +161,9 @@ class IdentityAccessTest extends TestCase
         $approval = DB::table('approvals')->first();
 
         $this->assignRole($cashier, RoleCode::Administrator);
-        $this->patch("/approvals/{$approval->id}", ['decision' => 'approved'])->assertConflict();
+        $this->withoutVite()
+            ->patch("/approvals/{$approval->id}", ['decision' => 'approved'])
+            ->assertConflict();
         $this->actingAs($admin)->patch("/approvals/{$approval->id}", ['decision' => 'approved'])
             ->assertRedirect();
         $this->assertDatabaseHas('approvals', [
