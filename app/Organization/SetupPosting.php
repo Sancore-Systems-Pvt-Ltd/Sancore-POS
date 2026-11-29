@@ -2,6 +2,9 @@
 
 namespace App\Organization;
 
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Services\ApprovalService;
+use App\Domain\Identity\Services\AuthorizationService;
 use App\Models\User;
 use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Database\Query\Builder;
@@ -9,6 +12,11 @@ use Illuminate\Support\Facades\DB;
 
 final class SetupPosting
 {
+    public function __construct(
+        private readonly AuthorizationService $authorization,
+        private readonly ApprovalService $approvals,
+    ) {}
+
     public static function reconciledSales(): Builder
     {
         return DB::table('setup_sales as sale')
@@ -27,6 +35,11 @@ final class SetupPosting
 
     public function openStock(User $actor, array $data): void
     {
+        abort_unless(
+            $this->authorization->allows($actor, PermissionCode::OpeningStockPost, (int) $data['location_id']),
+            403,
+        );
+
         DB::transaction(function () use ($actor, $data) {
             $settings = $this->settings();
             $location = DB::table('locations')->where('id', $data['location_id'])->sharedLock()->first();
@@ -59,16 +72,16 @@ final class SetupPosting
             $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
             $register = DB::table('registers')->where('id', $data['register_id'])->lockForUpdate()->first();
             abort_if($register === null, 404);
-            $canManage = $actor->can('administer-organization')
-                || DB::table('store_manager_roles')->where('user_id', $actor->id)->sharedLock()->first() !== null;
             $override = (bool) ($data['override_price'] ?? false);
-            abort_if($override && ! $canManage, 403);
-            if (! $canManage) {
-                $role = DB::table('cashier_roles')->where('user_id', $actor->id)->sharedLock()->first();
-                $assignment = DB::table('register_staff')->where('user_id', $actor->id)
-                    ->where('register_id', $register->id)->sharedLock()->first();
-                abort_unless($role && $assignment, 403);
-            }
+            abort_unless(
+                $this->authorization->allows(
+                    $actor,
+                    PermissionCode::SetupSalesPost,
+                    (int) $register->location_id,
+                    (int) $register->id,
+                ),
+                403,
+            );
 
             $existing = DB::table('setup_sales')->where('request_id', $data['request_id'])->lockForUpdate()->first();
             $stock = DB::table('opening_stock')->where('id', $data['opening_stock_id'])->lockForUpdate()->first();
@@ -77,6 +90,24 @@ final class SetupPosting
                 : ($override ? $data['unit_price_minor'] : ($stock?->selling_price_minor ?? null));
             if ($price === null) {
                 throw new BusinessRuleException('Set a selling price for this item before posting.');
+            }
+
+            if ($override && ! $this->authorization->allows(
+                $actor,
+                PermissionCode::PricesOverride,
+                (int) $register->location_id,
+                (int) $register->id,
+            )) {
+                $approvalId = (int) ($data['approval_id'] ?? 0);
+                abort_if($approvalId < 1, 403);
+                $this->approvals->consume(
+                    $actor,
+                    $approvalId,
+                    PermissionCode::PricesOverride,
+                    (int) $register->location_id,
+                    (int) $register->id,
+                    (int) $price,
+                );
             }
             if (! $existing && ! $override && isset($data['unit_price_minor']) && (int) $price !== (int) $data['unit_price_minor']) {
                 throw new BusinessRuleException('The selling price changed. Refresh the sample sale and try again.');

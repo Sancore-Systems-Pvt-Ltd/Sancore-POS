@@ -2,6 +2,10 @@
 
 namespace App\Organization\Http;
 
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Identity\Services\IdentityAudit;
+use App\Domain\Identity\Services\SessionService;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -11,6 +15,12 @@ use Illuminate\View\View;
 
 class SetupSessionController
 {
+    public function __construct(
+        private readonly AuthorizationService $authorization,
+        private readonly SessionService $sessions,
+        private readonly IdentityAudit $audit,
+    ) {}
+
     public function create(Request $request): View|RedirectResponse
     {
         if ($request->user()?->can('manage-organization')) {
@@ -30,25 +40,39 @@ class SetupSessionController
             'password' => ['required', 'string', 'max:255'],
         ]);
 
-        if (! Auth::attemptWhen($credentials, fn (User $user) => $user->can('post-setup-sale'))) {
+        if (! Auth::attemptWhen($credentials, fn (User $user) => $user->active)) {
             throw ValidationException::withMessages([
-                'email' => 'The email or password is incorrect, or this account cannot access setup.',
+                'email' => 'The email or password is incorrect, or this account is inactive.',
             ]);
         }
 
         $request->session()->regenerate();
+        $this->sessions->start($request->user(), $request);
+        $this->audit->record($request->user()->id, 'authenticated', $request->user()->id);
 
-        if (! $request->user()->can('manage-organization')) {
+        if ($this->authorization->allows($request->user(), PermissionCode::OrganizationView)) {
+            return redirect()->intended(route('organization.show'));
+        }
+
+        if ($this->authorization->allows($request->user(), PermissionCode::SetupSalesView)) {
             $request->session()->forget('url.intended');
 
             return redirect()->route('setup-sales.show');
         }
 
-        return redirect()->intended(route('organization.show'));
+        $request->session()->forget('url.intended');
+
+        return redirect('/')->with('status', 'Signed in. Your account has no operational role yet.');
     }
 
     public function destroy(Request $request): RedirectResponse
     {
+        $userId = $request->user()?->id;
+        $this->sessions->revokeCurrent($request, $userId);
+        if ($userId !== null) {
+            $this->audit->record($userId, 'signed_out', $userId);
+        }
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

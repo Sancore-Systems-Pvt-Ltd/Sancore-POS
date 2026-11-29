@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Domain\Identity\Enums;
+
+enum PermissionCode: string
+{
+    case UsersView = 'identity.users.view';
+    case UsersCreate = 'identity.users.create';
+    case UsersEdit = 'identity.users.edit';
+    case UsersActivate = 'identity.users.activate';
+    case UsersDeactivate = 'identity.users.deactivate';
+
+    case RolesAssign = 'identity.roles.assign';
+    case ScopesAssign = 'identity.scopes.assign';
+    case SessionsRevoke = 'identity.sessions.revoke';
+    case AuditView = 'identity.audit.view';
+
+    case OrganizationView = 'organization.view';
+    case OrganizationUpdate = 'organization.update';
+
+    case LocationsCreate = 'organization.locations.create';
+    case LocationsUpdate = 'organization.locations.update';
+
+    case RegistersCreate = 'organization.registers.create';
+    case RegistersUpdate = 'organization.registers.update';
+
+    case StaffAssign = 'organization.staff.assign';
+
+    case TendersCreate = 'organization.tenders.create';
+    case TendersUpdate = 'organization.tenders.update';
+
+    case OpeningStockPost = 'inventory.opening_stock.post';
+    case OpeningStockPriceEdit = 'inventory.opening_stock.price.edit';
+
+    case SetupSalesView = 'sales.setup.view';
+    case SetupSalesPost = 'sales.setup.post';
+    case SalesReverse = 'sales.reverse';
+    case SalesApprove = 'sales.approve';
+
+    case ReceiptsPrint = 'receipts.print';
+
+    case ReportsView = 'reports.view';
+    case ReportsExport = 'reports.export';
+
+    case CostsView = 'costs.view';
+    case MarginsView = 'margins.view';
+
+    case PricesOverride = 'prices.override';
+    case DiscountsApply = 'discounts.apply';
+    case CreditSalesPost = 'credit_sales.post';
+    case RefundsProcess = 'refunds.process';
+    case CashMovementsManage = 'cash_movements.manage';
+
+    case ProtectedDataExport = 'protected_data.export';
+
+    case ApprovalsRequest = 'approvals.request';
+    case ApprovalsDecide = 'approvals.decide';
+}

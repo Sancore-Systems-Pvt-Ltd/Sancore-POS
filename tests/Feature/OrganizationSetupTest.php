@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Identity\Enums\RoleCode;
 use App\Models\User;
 use App\Organization\AllocateDocumentNumber;
 use App\Organization\ReceiptPrintConfiguration;
@@ -22,14 +23,15 @@ class OrganizationSetupTest extends TestCase
     public function test_setup_admin_can_sign_in_and_out(): void
     {
         $admin = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
 
-        $this->withoutVite()->get('/login')->assertOk()->assertSee('Sign in to business setup');
+        $this->withoutVite()->get('/login')->assertOk()->assertSee('Staff sign in');
 
         $staff = User::factory()->create();
         $this->from('/login')->post('/login', ['email' => $staff->email, 'password' => 'password'])
-            ->assertRedirect('/login')->assertSessionHasErrors('email');
-        $this->assertGuest();
+            ->assertRedirect('/');
+        $this->assertAuthenticatedAs($staff);
+        $this->post('/logout')->assertRedirect('/login');
 
         $this->post('/login', ['email' => $admin->email, 'password' => 'password'])
             ->assertRedirect('/setup');
@@ -42,7 +44,7 @@ class OrganizationSetupTest extends TestCase
     public function test_only_designated_admin_can_manage_locations_and_registers(): void
     {
         $admin = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
 
         $location = ['code' => 'main', 'name' => 'Main branch', 'active' => true];
 
@@ -78,7 +80,7 @@ class OrganizationSetupTest extends TestCase
     public function test_admin_can_save_business_settings(): void
     {
         $admin = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
         $this->actingAs($admin);
 
         $this->patchJson('/setup/settings', ['timezone' => 'invalid'])
@@ -114,7 +116,7 @@ class OrganizationSetupTest extends TestCase
         $admin = User::factory()->create();
         $manager = User::factory()->create();
         $other = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
         $grant = ['user_id' => $manager->id, 'role' => 'store_manager', 'enabled' => 1];
 
         $this->actingAs($manager)->get('/setup')->assertForbidden();
@@ -137,7 +139,7 @@ class OrganizationSetupTest extends TestCase
     {
         $admin = User::factory()->create();
         $staff = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
         $registerId = $this->createRegister('ONE');
         $locationId = DB::table('registers')->where('id', $registerId)->value('location_id');
         $register = ['user_id' => $staff->id, 'register_id' => $registerId];
@@ -192,7 +194,7 @@ class OrganizationSetupTest extends TestCase
     public function test_payment_method_readiness_uses_active_tenders(): void
     {
         $admin = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
         $tender = ['code' => 'cash', 'name' => 'Cash at counter', 'type' => 'cash', 'active' => true];
 
         $this->actingAs(User::factory()->create())->post('/setup/tenders', $tender)->assertForbidden();
@@ -209,7 +211,7 @@ class OrganizationSetupTest extends TestCase
     public function test_receipt_confirmation_records_verifier_and_expires_after_receipt_changes(): void
     {
         $admin = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        $this->assignRole($admin, RoleCode::Administrator);
         $registerId = $this->createRegister('ONE');
         DB::table('business_settings')->where('id', 1)->update(['business_name' => 'Example Shop']);
         $register = DB::table('registers')->find($registerId);
@@ -255,6 +257,16 @@ class OrganizationSetupTest extends TestCase
             'location_id' => $location,
             'code' => $code,
             'name' => 'Register '.$code,
+        ]);
+    }
+
+    private function assignRole(User $user, RoleCode $role): void
+    {
+        DB::table('role_assignments')->insert([
+            'user_id' => $user->id,
+            'role_id' => DB::table('roles')->where('code', $role->value)->value('id'),
+            'assigned_by' => null,
+            'assigned_at' => now(),
         ]);
     }
 }

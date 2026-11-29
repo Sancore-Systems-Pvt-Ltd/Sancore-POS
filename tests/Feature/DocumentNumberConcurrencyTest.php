@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Identity\Enums\RoleCode;
 use App\Models\User;
 use App\Organization\AllocateDocumentNumber;
 use App\Organization\SetupPosting;
@@ -24,7 +25,12 @@ class DocumentNumberConcurrencyTest extends TestCase
             'name' => 'Counter',
         ]);
         $admin = User::factory()->create();
-        config(['organization.setup_admin_email' => $admin->email]);
+        DB::table('role_assignments')->insert([
+            'user_id' => $admin->id,
+            'role_id' => DB::table('roles')->where('code', RoleCode::Administrator->value)->value('id'),
+            'assigned_by' => null,
+            'assigned_at' => now(),
+        ]);
         DB::table('business_settings')->where('id', 1)->update([
             'currency' => 'LKR', 'inventory_start_date' => '2026-11-28',
         ]);
@@ -52,7 +58,6 @@ class DocumentNumberConcurrencyTest extends TestCase
         $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
         $db = $app->make('db')->connection();
         $actor = App\Models\User::findOrFail((int) getenv('POS_TEST_ACTOR_ID'));
-        config(['organization.setup_admin_email' => $actor->email]);
         $db->statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         $sale = $db->transaction(function () use ($app, $db, $actor) {
             // Establish a snapshot while the other sale's changes are uncommitted.
@@ -79,7 +84,8 @@ class DocumentNumberConcurrencyTest extends TestCase
             DB::commit();
 
             $this->assertSame(0, $worker->wait(), $worker->getErrorOutput());
-            $second = (int) trim(str_replace('ready', '', $worker->getOutput()));
+            preg_match('/(\d+)\s*$/', $worker->getOutput(), $saleId);
+            $second = (int) ($saleId[1] ?? 0);
             $this->assertDatabaseHas('setup_sales', ['id' => $first, 'document_number' => sprintf('SMP-R%d-000001', $register)]);
             $this->assertDatabaseHas('setup_sales', ['id' => $second, 'document_number' => sprintf('SMP-R%d-000002', $register)]);
             $this->assertDatabaseHas('opening_stock', ['id' => $stock, 'available_quantity' => 6]);

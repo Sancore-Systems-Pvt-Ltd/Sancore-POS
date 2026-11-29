@@ -41,10 +41,18 @@
 <div class="mx-auto max-w-5xl space-y-8 px-6 py-8">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-3xl font-bold">Business setup</h1>
-        <form method="POST" action="{{ route('logout') }}">
-            @csrf
-            <button class="rounded border border-gray-400 bg-white px-4 py-2 hover:bg-gray-50">Sign out</button>
-        </form>
+        <div class="flex flex-wrap items-center gap-4">
+            @can('identity.users.view')
+                <a href="{{ route('identity.index') }}" class="underline">Staff and access</a>
+            @endcan
+            @if (auth()->user()->can('approvals.request') || auth()->user()->can('approvals.decide'))
+                <a href="{{ route('approvals.index') }}" class="underline">Approvals</a>
+            @endif
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button class="rounded border border-gray-400 bg-white px-4 py-2 hover:bg-gray-50">Sign out</button>
+            </form>
+        </div>
     </div>
     @if (session('status'))
         <p role="status">{{ session('status') }}</p>
@@ -196,6 +204,7 @@
         @endif
     </section>
 
+    @can('identity.scopes.assign')
     <section id="staff-assignments" class="{{ $panelClass }}">
         <h2 class="mb-2 text-xl font-semibold">Staff assignments</h2>
         @if ($staff->isEmpty() || $locations->isEmpty())
@@ -218,6 +227,7 @@
             </div>
         @endif
     </section>
+    @endcan
 
     @include('organization.tenders')
 
@@ -233,6 +243,7 @@
             <li>Receipt printing — {{ $hasActiveRegister && $verifiedRegisters->count() === $activeRegisters->count() ? 'Verified' : 'Pending' }}</li>
             <li>Reconciled sample transaction — {{ $hasReconciledSale ? 'Verified' : 'Pending' }}</li>
         </ul>
+        @can('identity.roles.assign')
         @if ($staff->isNotEmpty())
             <form method="POST" action="{{ route('organization.cashier-role') }}" class="mt-5 grid items-end gap-3 sm:grid-cols-4">
                 @csrf
@@ -261,6 +272,7 @@
                 <button class="{{ $buttonClass }}">Save role</button>
             </form>
         @endif
+        @endcan
         <p class="mt-5"><a href="{{ route('setup-sales.show') }}" class="font-medium underline">Open stock and sample sale verification</a></p>
         @if ($settings->business_name && $hasActiveRegister)
             <h3 class="mt-5 font-semibold">Test receipt printing</h3>

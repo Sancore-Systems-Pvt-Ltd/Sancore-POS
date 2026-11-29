@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Enums\RoleCode;
+use App\Domain\Identity\Services\AuthorizationService;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
@@ -23,19 +25,29 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Gate::define('administer-organization', function (User $user): bool {
-            $email = config('organization.setup_admin_email');
+        $authorization = app(AuthorizationService::class);
 
-            return is_string($email)
-                && $email !== ''
-                && strcasecmp($user->email, $email) === 0;
-        });
+        foreach (PermissionCode::cases() as $permission) {
+            Gate::define(
+                $permission->value,
+                fn (User $user): bool => $authorization->allows($user, $permission),
+            );
+        }
 
-        Gate::define('manage-organization', fn (User $user): bool => $user->can('administer-organization')
-            || DB::table('store_manager_roles')->where('user_id', $user->id)->exists());
+        Gate::define(
+            'administer-organization',
+            fn (User $user): bool => $authorization->hasRole($user, RoleCode::Administrator),
+        );
 
-        Gate::define('post-setup-sale', fn (User $user): bool => $user->can('manage-organization')
-            || DB::table('cashier_roles')->where('user_id', $user->id)->exists());
+        Gate::define(
+            'manage-organization',
+            fn (User $user): bool => $authorization->allows($user, PermissionCode::OrganizationView),
+        );
+
+        Gate::define(
+            'post-setup-sale',
+            fn (User $user): bool => $authorization->allows($user, PermissionCode::SetupSalesView),
+        );
 
         if (! $this->app->environment('testing')) {
             return;

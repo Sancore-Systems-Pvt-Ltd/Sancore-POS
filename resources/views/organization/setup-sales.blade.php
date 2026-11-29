@@ -127,11 +127,22 @@
                         <input id="sale-unit-price" type="number" name="unit_price_minor" min="1"
                                max="1000000000" step="1" readonly disabled placeholder="Select an item"
                                aria-describedby="sale-unit-price-help" class="{{ $fieldClass }} read-only:bg-gray-100">
-                        @if ($admin)
+                        @if ($canOverridePrice || $canRequestApproval)
                             <label class="mt-2 flex items-center gap-2 text-sm">
                                 <input type="checkbox" name="override_price" value="1" disabled>
                                 Edit price for this sale
                             </label>
+                            @if (! $canOverridePrice)
+                                <label class="mt-2 block text-sm">Approved exception
+                                    <select name="approval_id" class="{{ $fieldClass }}">
+                                        <option value="">Choose an approval</option>
+                                        @foreach ($approvedPriceOverrides as $approval)
+                                            <option value="{{ $approval->id }}">Approval #{{ $approval->id }} — register {{ $approval->register_id }} — amount {{ $approval->amount_minor }}</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                                <a href="{{ route('approvals.index') }}" class="mt-2 inline-block text-sm underline">Request price override approval</a>
+                            @endif
                         @endif
                         <p id="sale-unit-price-help" class="mt-1 text-sm text-gray-700">Uses the item’s saved selling price.</p>
                     </div>
