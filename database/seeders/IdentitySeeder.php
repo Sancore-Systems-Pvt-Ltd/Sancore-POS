@@ -1,0 +1,220 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Enums\RoleCode;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+class IdentitySeeder extends Seeder
+{
+    public function run(): void
+    {
+        $now = now();
+
+        foreach (PermissionCode::cases() as $permission) {
+            $parts = explode('.', $permission->value);
+
+            DB::table('permissions')->updateOrInsert(
+                ['code' => $permission->value],
+                [
+                    'name' => Str::headline(str_replace('.', ' ', $permission->value)),
+                    'category' => $parts[0],
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+            );
+        }
+
+        $roles = [
+            RoleCode::Administrator->value => [
+                'name' => 'Administrator',
+                'description' => 'Full system administration access.',
+            ],
+            RoleCode::StoreManager->value => [
+                'name' => 'Store Manager',
+                'description' => 'Manages assigned locations and registers.',
+            ],
+            RoleCode::Cashier->value => [
+                'name' => 'Cashier',
+                'description' => 'Posts sales at assigned registers.',
+            ],
+            RoleCode::Auditor->value => [
+                'name' => 'Auditor',
+                'description' => 'Read-only access to permitted records and audit evidence.',
+            ],
+            RoleCode::ProtectedDataExporter->value => [
+                'name' => 'Protected Data Exporter',
+                'description' => 'Separate authorization for protected exports.',
+            ],
+        ];
+
+        foreach ($roles as $code => $role) {
+            DB::table('roles')->updateOrInsert(
+                ['code' => $code],
+                [
+                    'name' => $role['name'],
+                    'description' => $role['description'],
+                    'system' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+            );
+        }
+
+        $this->syncRole(
+            RoleCode::Administrator,
+            array_map(
+                static fn (PermissionCode $permission) => $permission->value,
+                PermissionCode::cases(),
+            ),
+        );
+
+        $this->syncRole(RoleCode::StoreManager, [
+            PermissionCode::OrganizationView->value,
+            PermissionCode::OrganizationUpdate->value,
+            PermissionCode::ScopesAssign->value,
+            PermissionCode::LocationsCreate->value,
+            PermissionCode::LocationsUpdate->value,
+            PermissionCode::RegistersCreate->value,
+            PermissionCode::RegistersUpdate->value,
+            PermissionCode::StaffAssign->value,
+            PermissionCode::TendersCreate->value,
+            PermissionCode::TendersUpdate->value,
+            PermissionCode::OpeningStockPost->value,
+            PermissionCode::OpeningStockPriceEdit->value,
+            PermissionCode::SetupSalesView->value,
+            PermissionCode::SetupSalesPost->value,
+            PermissionCode::ReceiptsPrint->value,
+            PermissionCode::ApprovalsRequest->value,
+        ]);
+
+        $this->syncRole(RoleCode::Cashier, [
+            PermissionCode::SetupSalesView->value,
+            PermissionCode::SetupSalesPost->value,
+            PermissionCode::ReceiptsPrint->value,
+            PermissionCode::ApprovalsRequest->value,
+        ]);
+
+        $this->syncRole(RoleCode::Auditor, [
+            PermissionCode::UsersView->value,
+            PermissionCode::AuditView->value,
+            PermissionCode::OrganizationView->value,
+            PermissionCode::SetupSalesView->value,
+            PermissionCode::ReportsView->value,
+        ]);
+
+        $this->syncRole(RoleCode::ProtectedDataExporter, [
+            PermissionCode::ReportsExport->value,
+            PermissionCode::ProtectedDataExport->value,
+        ]);
+
+        $this->migrateLegacyAssignments();
+        $this->assignConfiguredAdministrator();
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function syncRole(RoleCode $roleCode, array $permissions): void
+    {
+        $roleId = DB::table('roles')
+            ->where('code', $roleCode->value)
+            ->value('id');
+
+        DB::table('role_permissions')
+            ->where('role_id', $roleId)
+            ->delete();
+
+        $permissionIds = DB::table('permissions')
+            ->whereIn('code', $permissions)
+            ->pluck('id');
+
+        $rows = $permissionIds
+            ->map(fn (int $permissionId): array => [
+                'role_id' => $roleId,
+                'permission_id' => $permissionId,
+            ])
+            ->all();
+
+        if ($rows !== []) {
+            DB::table('role_permissions')->insert($rows);
+        }
+    }
+
+    private function migrateLegacyAssignments(): void
+    {
+        if (Schema::hasTable('cashier_roles')) {
+            $roleId = DB::table('roles')
+                ->where('code', RoleCode::Cashier->value)
+                ->value('id');
+
+            foreach (DB::table('cashier_roles')->get() as $assignment) {
+                DB::table('role_assignments')->updateOrInsert(
+                    [
+                        'user_id' => $assignment->user_id,
+                        'role_id' => $roleId,
+                    ],
+                    [
+                        'assigned_by' => $assignment->assigned_by,
+                        'assigned_at' => $assignment->assigned_at,
+                    ],
+                );
+            }
+        }
+
+        if (Schema::hasTable('store_manager_roles')) {
+            $roleId = DB::table('roles')
+                ->where('code', RoleCode::StoreManager->value)
+                ->value('id');
+
+            foreach (DB::table('store_manager_roles')->get() as $assignment) {
+                DB::table('role_assignments')->updateOrInsert(
+                    [
+                        'user_id' => $assignment->user_id,
+                        'role_id' => $roleId,
+                    ],
+                    [
+                        'assigned_by' => null,
+                        'assigned_at' => now(),
+                    ],
+                );
+            }
+        }
+    }
+
+    private function assignConfiguredAdministrator(): void
+    {
+        $email = config('organization.setup_admin_email');
+
+        if (! is_string($email) || $email === '') {
+            return;
+        }
+
+        $userId = DB::table('users')
+            ->whereRaw('LOWER(email) = ?', [strtolower($email)])
+            ->value('id');
+
+        if ($userId === null) {
+            return;
+        }
+
+        $roleId = DB::table('roles')
+            ->where('code', RoleCode::Administrator->value)
+            ->value('id');
+
+        DB::table('role_assignments')->updateOrInsert(
+            [
+                'user_id' => $userId,
+                'role_id' => $roleId,
+            ],
+            [
+                'assigned_by' => null,
+                'assigned_at' => now(),
+            ],
+        );
+    }
+}

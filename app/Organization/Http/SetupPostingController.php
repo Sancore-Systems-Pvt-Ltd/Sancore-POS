@@ -2,7 +2,10 @@
 
 namespace App\Organization\Http;
 
-use App\Models\User;
+use App\Domain\Identity\Actions\AssignRole;
+use App\Domain\Identity\Enums\PermissionCode;
+use App\Domain\Identity\Enums\RoleCode;
+use App\Domain\Identity\Services\AuthorizationService;
 use App\Organization\AllocateDocumentNumber;
 use App\Organization\SetupAudit;
 use App\Organization\SetupPosting;
@@ -14,7 +17,7 @@ use Illuminate\View\View;
 
 class SetupPostingController
 {
-    public function role(Request $request): RedirectResponse
+    public function role(Request $request, AssignRole $assignRole): RedirectResponse
     {
         $data = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
@@ -24,24 +27,14 @@ class SetupPostingController
         $roleName = $data['role'] ?? 'cashier';
         abort_if($roleName === 'store_manager' && ! $request->user()->can('administer-organization'), 403);
 
-        DB::transaction(function () use ($request, $data, $roleName) {
-            $user = User::query()->lockForUpdate()->findOrFail($data['user_id']);
-            $role = DB::table($roleName === 'cashier' ? 'cashier_roles' : 'store_manager_roles')->where('user_id', $user->id);
-            $actor = $request->user()->id;
-            if ($data['enabled']) {
-                if ($role->exists()) {
-                    return;
-                }
-
-                $role->insert(['user_id' => $user->id] + ($roleName === 'cashier'
-                    ? ['assigned_by' => $actor, 'assigned_at' => now()]
-                    : []));
-            } elseif ($role->delete() === 0) {
-                return;
-            }
-
-            SetupAudit::record($actor, $data['enabled'] ? 'granted' : 'revoked', 'staff_role', $user->id, ['role' => $roleName]);
-        }, 3);
+        $assignRole->handle($request->user(), (int) $data['user_id'], $roleName, $request->boolean('enabled'));
+        SetupAudit::record(
+            $request->user()->id,
+            $request->boolean('enabled') ? 'granted' : 'revoked',
+            'staff_role',
+            (int) $data['user_id'],
+            ['role' => $roleName],
+        );
 
         return redirect()->route('organization.show', [], 303)->withFragment('setup-readiness')
             ->with('status', 'Staff role updated.');
@@ -66,13 +59,21 @@ class SetupPostingController
         return redirect()->route('setup-sales.show', [], 303)->with('status', 'Opening stock posted.');
     }
 
-    public function price(Request $request, int $stock): RedirectResponse
+    public function price(Request $request, int $stock, AuthorizationService $authorization): RedirectResponse
     {
         $data = $request->validate(['selling_price_minor' => ['required', 'integer', 'between:1,1000000000']]);
-        DB::transaction(function () use ($request, $stock, $data) {
+        DB::transaction(function () use ($request, $stock, $data, $authorization) {
             $item = DB::table('opening_stock')->where('id', $stock);
-            $previous = $item->lockForUpdate()->first(['selling_price_minor']);
+            $previous = $item->lockForUpdate()->first(['selling_price_minor', 'location_id']);
             abort_if($previous === null, 404);
+            abort_unless(
+                $authorization->allows(
+                    $request->user(),
+                    PermissionCode::OpeningStockPriceEdit,
+                    (int) $previous->location_id,
+                ),
+                403,
+            );
             $item->update($data);
             SetupAudit::record($request->user()->id, 'price_updated', 'opening_stock', $stock, [
                 'previous_minor' => $previous->selling_price_minor,
@@ -84,14 +85,15 @@ class SetupPostingController
             ->with('status', 'Selling price saved.');
     }
 
-    public function show(Request $request): View
+    public function show(Request $request, AuthorizationService $authorization): View
     {
-        $admin = $request->user()->can('manage-organization');
+        $admin = $authorization->allows($request->user(), PermissionCode::OrganizationView);
+        $globalAccess = $authorization->hasRole($request->user(), RoleCode::Administrator);
         $registers = DB::table('registers')
             ->join('locations', 'locations.id', '=', 'registers.location_id')
             ->where('locations.active', true)->where('registers.active', true)
             ->select('registers.*', 'locations.name as location_name');
-        if (! $admin) {
+        if (! $globalAccess) {
             $registers->join('register_staff', 'register_staff.register_id', '=', 'registers.id')
                 ->where('register_staff.user_id', $request->user()->id);
         }
@@ -100,13 +102,30 @@ class SetupPostingController
         return view('organization.setup-sales', [
             'admin' => $admin,
             'registers' => $registers,
-            'locations' => $admin ? DB::table('locations')->where('active', true)->orderBy('name')->get() : collect(),
+            'locations' => $globalAccess
+                ? DB::table('locations')->where('active', true)->orderBy('name')->get()
+                : DB::table('locations')->join('location_staff', 'location_staff.location_id', '=', 'locations.id')
+                    ->where('location_staff.user_id', $request->user()->id)->where('locations.active', true)
+                    ->orderBy('locations.name')->get(['locations.*']),
             'stock' => DB::table('opening_stock')->whereIn('location_id', $registers->pluck('location_id'))
                 ->where('available_quantity', '>', 0)->orderBy('sku')
                 ->get(['id', 'location_id', 'sku', 'name', 'available_quantity', 'selling_price_minor']),
             'tenders' => DB::table('tenders')->where('active', true)->orderBy('name')->get(),
             'requestId' => (string) Str::uuid(),
-            'sales' => $admin ? DB::table('setup_sales')->latest('id')->limit(20)->get(['id', 'document_number']) : collect(),
+            'sales' => $admin
+                ? DB::table('setup_sales')->whereIn('register_id', $registers->pluck('id'))
+                    ->latest('id')->limit(20)->get(['id', 'document_number'])
+                : collect(),
+            'canOverridePrice' => $authorization->allows($request->user(), PermissionCode::PricesOverride),
+            'canRequestApproval' => $authorization->allows($request->user(), PermissionCode::ApprovalsRequest),
+            'approvedPriceOverrides' => DB::table('approvals')
+                ->join('permissions', 'permissions.id', '=', 'approvals.permission_id')
+                ->where('approvals.requester_id', $request->user()->id)
+                ->where('permissions.code', PermissionCode::PricesOverride->value)
+                ->where('approvals.status', 'approved')
+                ->whereNull('approvals.consumed_at')
+                ->where(fn ($query) => $query->whereNull('approvals.expires_at')->orWhere('approvals.expires_at', '>', now()))
+                ->get(['approvals.id', 'approvals.register_id', 'approvals.amount_minor']),
         ]);
     }
 
@@ -121,6 +140,7 @@ class SetupPostingController
             'unit_price_minor' => ['sometimes', 'required', 'integer', 'between:1,1000000000'],
             'override_price' => ['sometimes', 'boolean'],
             'amount_minor' => ['sometimes', 'required', 'integer', 'between:1,1000000000000000'],
+            'approval_id' => ['sometimes', 'nullable', 'integer', 'exists:approvals,id'],
         ]);
         if ($request->boolean('override_price')) {
             $request->validate(['unit_price_minor' => ['required', 'integer', 'between:1,1000000000']]);
@@ -130,15 +150,17 @@ class SetupPostingController
         return redirect()->route('setup-sales.receipt', $sale, 303);
     }
 
-    public function receipt(Request $request, int $sale): View
+    public function receipt(Request $request, int $sale, AuthorizationService $authorization): View
     {
         $document = DB::table('setup_sales')->find($sale);
         abort_if($document === null, 404);
         $user = $request->user();
-        abort_unless($user->can('manage-organization') || (
-            (int) $document->posted_by === $user->id
-            && DB::table('register_staff')->where('user_id', $user->id)
-                ->where('register_id', $document->register_id)->exists()
+        $register = DB::table('registers')->find($document->register_id);
+        abort_unless($register !== null && $authorization->allows(
+            $user,
+            PermissionCode::SetupSalesView,
+            (int) $register->location_id,
+            (int) $register->id,
         ), 403);
 
         return view('organization.sample-sale-receipt', [

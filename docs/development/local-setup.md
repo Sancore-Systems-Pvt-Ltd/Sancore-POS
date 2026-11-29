@@ -18,8 +18,11 @@ Copy-Item .env.example .env
 php artisan key:generate
 php artisan config:clear
 php artisan migrate
+php artisan db:seed
 npm.cmd ci --strict-allow-scripts
 ```
+
+Set `POS_SETUP_ADMIN_EMAIL` in `.env` to the seeded or existing administrator email before seeding. The identity seeder converts that address into an Administrator role assignment; subsequent authorization uses roles rather than the environment value. Local password reset links are written through the configured mail transport (`MAIL_MAILER=log` by default).
 
 Run `php artisan serve` and `npm.cmd run dev` in separate terminals. Visit http://127.0.0.1:8000 and click the React Test button. To verify compiled assets, stop Vite, run `npm.cmd run build` and reload the page while Laravel is running. The manifest and output are written under public/build. If Vite exited abruptly, remove the stale public/hot marker before checking the production build.
 

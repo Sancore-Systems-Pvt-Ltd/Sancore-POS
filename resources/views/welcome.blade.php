@@ -12,8 +12,19 @@
     $primary = 'inline-flex min-h-12 items-center justify-center rounded-md bg-orange-700 px-5 py-3 font-semibold text-white transition-colors hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-700';
     $outline = 'inline-flex min-h-12 items-center justify-center rounded-md border border-stone-400 px-5 py-3 font-semibold text-stone-950 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-700';
     $salesEmail = 'support@sancoresystems.com';
-    $accountUrl = auth()->user()?->can('manage-organization') ? route('organization.show') : route('login');
-    $accountLabel = auth()->user()?->can('manage-organization') ? 'Open setup' : 'Sign in';
+    if (auth()->user()?->can('manage-organization')) {
+        $accountUrl = route('organization.show');
+        $accountLabel = 'Open setup';
+    } elseif (auth()->user()?->can('post-setup-sale')) {
+        $accountUrl = route('setup-sales.show');
+        $accountLabel = 'Open sales';
+    } elseif (auth()->check()) {
+        $accountUrl = route('approvals.index');
+        $accountLabel = 'My account';
+    } else {
+        $accountUrl = route('login');
+        $accountLabel = 'Sign in';
+    }
     $features = [
         ['Point of sale', 'Ring up in-store sales, manage cash sessions, and handle receipts and returns.'],
         ['Inventory & purchasing', 'Build an item catalogue, receive stock from suppliers, and track stock movements and counts.'],
