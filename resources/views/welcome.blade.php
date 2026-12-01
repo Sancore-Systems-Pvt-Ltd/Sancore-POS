@@ -12,7 +12,10 @@
     $primary = 'inline-flex min-h-12 items-center justify-center rounded-md bg-orange-700 px-5 py-3 font-semibold text-white transition-colors hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-700';
     $outline = 'inline-flex min-h-12 items-center justify-center rounded-md border border-stone-400 px-5 py-3 font-semibold text-stone-950 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-700';
     $salesEmail = 'support@sancoresystems.com';
-    if (auth()->user()?->can('manage-organization')) {
+    if (auth()->user()?->can('catalogue.view')) {
+        $accountUrl = route('catalogue.index');
+        $accountLabel = 'Open catalogue';
+    } elseif (auth()->user()?->can('manage-organization')) {
         $accountUrl = route('organization.show');
         $accountLabel = 'Open setup';
     } elseif (auth()->user()?->can('post-setup-sale')) {

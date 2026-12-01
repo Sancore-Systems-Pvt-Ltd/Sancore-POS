@@ -2,6 +2,16 @@
 
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Catalogue\BarcodeController;
+use App\Http\Controllers\Catalogue\CataloguePageController;
+use App\Http\Controllers\Catalogue\CatalogueSettingsController;
+use App\Http\Controllers\Catalogue\CategoryController;
+use App\Http\Controllers\Catalogue\IdentifierController;
+use App\Http\Controllers\Catalogue\ItemController;
+use App\Http\Controllers\Catalogue\ItemStatusController;
+use App\Http\Controllers\Catalogue\ProductImageController;
+use App\Http\Controllers\Catalogue\ReferenceDataController;
+use App\Http\Controllers\Catalogue\VariantController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
 use App\Organization\Http\ReceiptPrintCheckController;
@@ -98,4 +108,78 @@ Route::prefix('sample-sales')->name('setup-sales.')
             ->middleware('permission:sales.setup.post')->name('store');
         Route::get('/{sale}', [SetupPostingController::class, 'receipt'])
             ->middleware('permission:sales.setup.view')->whereNumber('sale')->name('receipt');
+    });
+
+Route::prefix('catalogue')->name('catalogue.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [CataloguePageController::class, 'index'])
+            ->middleware('permission:catalogue.view')->name('index');
+        Route::get('/barcodes/resolve', BarcodeController::class)
+            ->middleware('permission:catalogue.view')->name('barcodes.resolve');
+        Route::get('/items', [ItemController::class, 'index'])
+            ->middleware('permission:catalogue.view')->name('items.index');
+        Route::post('/items', [ItemController::class, 'store'])
+            ->middleware('permission:catalogue.items.create')->name('items.store');
+        Route::get('/items/{item}', [ItemController::class, 'show'])
+            ->middleware('permission:catalogue.view')->whereNumber('item')->name('items.show');
+        Route::patch('/items/{item}', [ItemController::class, 'update'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('item')->name('items.update');
+        Route::patch('/items/{item}/status', [ItemStatusController::class, 'update'])
+            ->middleware('permission:catalogue.items.deactivate')->whereNumber('item')->name('items.status');
+        Route::post('/items/{item}/variants', [VariantController::class, 'store'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('item')->name('variants.store');
+        Route::patch('/variants/{variant}', [VariantController::class, 'update'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('variant')->name('variants.update');
+        Route::post('/variants/{variant}/identifiers', [IdentifierController::class, 'store'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('variant')->name('identifiers.store');
+        Route::patch('/identifiers/{identifier}', [IdentifierController::class, 'update'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('identifier')->name('identifiers.update');
+        Route::post('/variants/{variant}/images', [ProductImageController::class, 'store'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('variant')->name('images.store');
+        Route::get('/images/{image}/content', [ProductImageController::class, 'show'])
+            ->middleware('permission:catalogue.view')->whereNumber('image')->name('images.show');
+        Route::delete('/images/{image}', [ProductImageController::class, 'destroy'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('image')->name('images.destroy');
+
+        Route::get('/categories', [CategoryController::class, 'index'])
+            ->middleware('permission:catalogue.view')->name('categories.index');
+        Route::post('/categories', [CategoryController::class, 'store'])
+            ->middleware('permission:catalogue.categories.manage')->name('categories.store');
+        Route::patch('/categories/{category}', [CategoryController::class, 'update'])
+            ->middleware('permission:catalogue.categories.manage')->whereNumber('category')->name('categories.update');
+        Route::patch('/categories/{category}/status', [CategoryController::class, 'status'])
+            ->middleware('permission:catalogue.categories.manage')->whereNumber('category')->name('categories.status');
+
+        Route::get('/brands', [ReferenceDataController::class, 'brands'])
+            ->middleware('permission:catalogue.view')->name('brands.index');
+        Route::post('/brands', [ReferenceDataController::class, 'storeBrand'])
+            ->middleware('permission:catalogue.reference_data.manage')->name('brands.store');
+        Route::patch('/brands/{brand}', [ReferenceDataController::class, 'updateBrand'])
+            ->middleware('permission:catalogue.reference_data.manage')->whereNumber('brand')->name('brands.update');
+        Route::patch('/brands/{brand}/status', [ReferenceDataController::class, 'brandStatus'])
+            ->middleware('permission:catalogue.reference_data.manage')->whereNumber('brand')->name('brands.status');
+
+        Route::get('/units', [ReferenceDataController::class, 'units'])
+            ->middleware('permission:catalogue.view')->name('units.index');
+        Route::post('/units', [ReferenceDataController::class, 'storeUnit'])
+            ->middleware('permission:catalogue.reference_data.manage')->name('units.store');
+        Route::patch('/units/{unit}', [ReferenceDataController::class, 'updateUnit'])
+            ->middleware('permission:catalogue.reference_data.manage')->whereNumber('unit')->name('units.update');
+        Route::patch('/units/{unit}/status', [ReferenceDataController::class, 'unitStatus'])
+            ->middleware('permission:catalogue.reference_data.manage')->whereNumber('unit')->name('units.status');
+
+        Route::get('/suppliers', [ReferenceDataController::class, 'suppliers'])
+            ->middleware('permission:catalogue.view')->name('suppliers.index');
+        Route::post('/suppliers', [ReferenceDataController::class, 'storeSupplier'])
+            ->middleware('permission:catalogue.reference_data.manage')->name('suppliers.store');
+        Route::patch('/suppliers/{supplier}', [ReferenceDataController::class, 'updateSupplier'])
+            ->middleware('permission:catalogue.reference_data.manage')->whereNumber('supplier')->name('suppliers.update');
+        Route::patch('/suppliers/{supplier}/status', [ReferenceDataController::class, 'supplierStatus'])
+            ->middleware('permission:catalogue.reference_data.manage')->whereNumber('supplier')->name('suppliers.status');
+
+        Route::get('/settings', [CatalogueSettingsController::class, 'show'])
+            ->middleware('permission:catalogue.view')->name('settings.show');
+        Route::patch('/settings', [CatalogueSettingsController::class, 'update'])
+            ->middleware('permission:catalogue.settings.manage')->name('settings.update');
     });

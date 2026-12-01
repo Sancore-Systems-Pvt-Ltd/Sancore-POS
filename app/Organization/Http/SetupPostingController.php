@@ -48,8 +48,9 @@ class SetupPostingController
 
         $data = $request->validate([
             'location_id' => ['required', 'integer', 'exists:locations,id'],
-            'sku' => ['required', 'string', 'regex:/\A[A-Z0-9-]{1,32}\z/'],
-            'name' => ['required', 'string', 'max:100'],
+            'item_variant_id' => ['nullable', 'integer', 'exists:item_variants,id'],
+            'sku' => ['required_without:item_variant_id', 'nullable', 'string', 'regex:/\A[A-Z0-9-]{1,32}\z/'],
+            'name' => ['required_without:item_variant_id', 'nullable', 'string', 'max:100'],
             'quantity' => ['required', 'integer', 'between:1,1000000'],
             'unit_cost_minor' => ['required', 'integer', 'between:0,1000000000'],
             'selling_price_minor' => ['sometimes', 'required', 'integer', 'between:1,1000000000'],
@@ -64,7 +65,7 @@ class SetupPostingController
         $data = $request->validate(['selling_price_minor' => ['required', 'integer', 'between:1,1000000000']]);
         DB::transaction(function () use ($request, $stock, $data, $authorization) {
             $item = DB::table('opening_stock')->where('id', $stock);
-            $previous = $item->lockForUpdate()->first(['selling_price_minor', 'location_id']);
+            $previous = $item->lockForUpdate()->first(['selling_price_minor', 'location_id', 'item_variant_id']);
             abort_if($previous === null, 404);
             abort_unless(
                 $authorization->allows(
@@ -75,6 +76,12 @@ class SetupPostingController
                 403,
             );
             $item->update($data);
+            if ($previous->item_variant_id !== null) {
+                DB::table('item_variants')->where('id', $previous->item_variant_id)->update([
+                    'sales_price_minor' => $data['selling_price_minor'],
+                    'updated_at' => now(),
+                ]);
+            }
             SetupAudit::record($request->user()->id, 'price_updated', 'opening_stock', $stock, [
                 'previous_minor' => $previous->selling_price_minor,
                 'new_minor' => (int) $data['selling_price_minor'],
@@ -107,9 +114,23 @@ class SetupPostingController
                 : DB::table('locations')->join('location_staff', 'location_staff.location_id', '=', 'locations.id')
                     ->where('location_staff.user_id', $request->user()->id)->where('locations.active', true)
                     ->orderBy('locations.name')->get(['locations.*']),
-            'stock' => DB::table('opening_stock')->whereIn('location_id', $registers->pluck('location_id'))
-                ->where('available_quantity', '>', 0)->orderBy('sku')
-                ->get(['id', 'location_id', 'sku', 'name', 'available_quantity', 'selling_price_minor']),
+            'catalogueVariants' => DB::table('item_variants')
+                ->join('items', 'items.id', '=', 'item_variants.item_id')
+                ->where('items.active', true)->where('item_variants.active', true)
+                ->where('items.type', 'goods')->where('item_variants.tracking_mode', 'quantity')
+                ->orderBy('items.name')->orderBy('item_variants.sku')
+                ->get(['item_variants.id', 'item_variants.sku', 'items.name']),
+            'stock' => DB::table('opening_stock')
+                ->join('item_variants', 'item_variants.id', '=', 'opening_stock.item_variant_id')
+                ->join('items', 'items.id', '=', 'item_variants.item_id')
+                ->whereIn('opening_stock.location_id', $registers->pluck('location_id'))
+                ->where('opening_stock.available_quantity', '>', 0)
+                ->where('item_variants.active', true)->where('items.active', true)
+                ->orderBy('opening_stock.sku')
+                ->get([
+                    'opening_stock.id', 'opening_stock.location_id', 'opening_stock.sku', 'opening_stock.name',
+                    'opening_stock.available_quantity', 'opening_stock.selling_price_minor',
+                ]),
             'tenders' => DB::table('tenders')->where('active', true)->orderBy('name')->get(),
             'requestId' => (string) Str::uuid(),
             'sales' => $admin
