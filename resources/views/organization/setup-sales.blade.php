@@ -7,8 +7,6 @@
         $fieldClass = 'mt-1 block w-full rounded border border-gray-400 bg-white p-2';
         $buttonClass = 'rounded bg-gray-900 px-4 py-2 text-white';
         $openingFields = [
-            'sku' => ['SKU', 'text', 'Use letters, numbers, or hyphens.'],
-            'name' => ['Item name', 'text', 'Enter the name to show on the sample receipt.'],
             'quantity' => ['Opening quantity', 'number', 'Enter the number of whole units at the location.'],
             'unit_cost_minor' => ['Unit cost in minor currency units', 'number', 'Enter the acquisition cost per unit. For LKR, 100 minor units equal Rs. 1.'],
             'selling_price_minor' => ['Selling price in minor currency units', 'number', 'This price fills in automatically when the item is selected for a sale.'],
@@ -50,6 +48,14 @@
                                 <option value="">Choose a location</option>
                                 @foreach ($locations as $location)
                                     <option value="{{ $location->id }}" @selected(old('location_id') == $location->id)>{{ $location->name }}</option>
+                                @endforeach
+                            </select>
+                        </x-setup-field>
+                        <x-setup-field label="Catalogue item" description="Choose an active physical sellable identity." help-id="opening-item-help">
+                            <select name="item_variant_id" required aria-describedby="opening-item-help" class="{{ $fieldClass }}">
+                                <option value="">Choose an item</option>
+                                @foreach ($catalogueVariants as $variant)
+                                    <option value="{{ $variant->id }}" @selected(old('item_variant_id') == $variant->id)>{{ $variant->name }} ({{ $variant->sku }})</option>
                                 @endforeach
                             </select>
                         </x-setup-field>
