@@ -2,6 +2,7 @@
 
 namespace App\Organization;
 
+use App\Domain\Catalogue\Services\CatalogueAudit;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\ApprovalService;
 use App\Domain\Identity\Services\AuthorizationService;
@@ -15,6 +16,7 @@ final class SetupPosting
     public function __construct(
         private readonly AuthorizationService $authorization,
         private readonly ApprovalService $approvals,
+        private readonly CatalogueAudit $catalogueAudit,
     ) {}
 
     public static function reconciledSales(): Builder
@@ -47,8 +49,12 @@ final class SetupPosting
                 throw new BusinessRuleException('Choose an active location.');
             }
 
+            $variant = $this->catalogueVariant($data, $actor);
+            $data['item_variant_id'] = $variant->id;
+            $data['sku'] = $variant->sku;
+            $data['name'] = $variant->item_name;
             $existing = DB::table('opening_stock')->where('location_id', $location->id)
-                ->where('sku', $data['sku'])->lockForUpdate()->first(['id']);
+                ->where('item_variant_id', $variant->id)->lockForUpdate()->first(['id']);
             if ($existing) {
                 throw new BusinessRuleException('This SKU already has posted opening stock at this location.');
             }
@@ -85,6 +91,24 @@ final class SetupPosting
 
             $existing = DB::table('setup_sales')->where('request_id', $data['request_id'])->lockForUpdate()->first();
             $stock = DB::table('opening_stock')->where('id', $data['opening_stock_id'])->lockForUpdate()->first();
+            if ($stock !== null && $stock->item_variant_id === null) {
+                $variant = $this->catalogueVariant((array) $stock, $actor);
+                DB::table('opening_stock')->where('id', $stock->id)->update(['item_variant_id' => $variant->id]);
+                $stock->item_variant_id = $variant->id;
+            }
+            if ($stock !== null) {
+                $sellable = DB::table('item_variants as variant')
+                    ->join('items as item', 'item.id', '=', 'variant.item_id')
+                    ->where('variant.id', $stock->item_variant_id)
+                    ->lockForUpdate()
+                    ->first(['variant.active as variant_active', 'variant.tracking_mode', 'item.active as item_active', 'item.type']);
+                if (! $sellable?->item_active || ! $sellable->variant_active) {
+                    throw new BusinessRuleException('This item is inactive and cannot enter a new sale.');
+                }
+                if ($sellable->type === 'service' || $sellable->tracking_mode !== 'quantity') {
+                    throw new BusinessRuleException('The setup sale supports quantity-tracked goods only.');
+                }
+            }
             $price = $existing
                 ? ($data['unit_price_minor'] ?? $existing->unit_price_minor)
                 : ($override ? $data['unit_price_minor'] : ($stock?->selling_price_minor ?? null));
@@ -190,5 +214,57 @@ final class SetupPosting
         }
 
         return $settings;
+    }
+
+    private function catalogueVariant(array $data, User $actor): object
+    {
+        $variantId = isset($data['item_variant_id']) ? (int) $data['item_variant_id'] : 0;
+        $query = DB::table('item_variants as variant')
+            ->join('items as item', 'item.id', '=', 'variant.item_id')
+            ->where('variant.active', true)->where('item.active', true);
+        $variant = $variantId > 0
+            ? (clone $query)->where('variant.id', $variantId)->lockForUpdate()->first([
+                'variant.id', 'variant.sku', 'variant.tracking_mode', 'item.name as item_name', 'item.type',
+            ])
+            : (clone $query)->where('variant.sku', strtoupper((string) $data['sku']))->lockForUpdate()->first([
+                'variant.id', 'variant.sku', 'variant.tracking_mode', 'item.name as item_name', 'item.type',
+            ]);
+        if ($variant !== null) {
+            if ($variant->type === 'service' || $variant->tracking_mode !== 'quantity') {
+                throw new BusinessRuleException('Setup opening stock supports quantity-tracked goods only.');
+            }
+
+            return $variant;
+        }
+        if ($variantId > 0) {
+            throw new BusinessRuleException('Choose an active stock-tracked catalogue variant.');
+        }
+
+        $category = DB::table('categories')->where('root_name_key', 'legacy imports')->value('id');
+        $unit = DB::table('units')->where('code', 'EA')->value('id');
+        $now = now();
+        $item = DB::table('items')->insertGetId([
+            'type' => 'goods', 'name' => $data['name'], 'category_id' => $category, 'unit_id' => $unit,
+            'default_sales_price_minor' => (int) ($data['selling_price_minor'] ?? 0),
+            'default_purchase_price_minor' => (int) $data['unit_cost_minor'], 'default_tax_code' => 'NO_TAX',
+            'default_tracking_mode' => 'quantity', 'returnable' => true, 'active' => true,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $id = DB::table('item_variants')->insertGetId([
+            'item_id' => $item, 'sku' => strtoupper($data['sku']), 'combination_key' => hash('sha256', 'default'),
+            'sales_price_minor' => (int) ($data['selling_price_minor'] ?? 0),
+            'purchase_price_minor' => (int) $data['unit_cost_minor'], 'tax_code' => 'NO_TAX',
+            'tracking_mode' => 'quantity', 'returnable' => true, 'is_default' => true, 'active' => true,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->catalogueAudit->record($actor->id, 'item_created', 'item', $item, [
+            'source' => 'legacy_opening_stock',
+        ]);
+        $this->catalogueAudit->record($actor->id, 'variant_created', 'item_variant', $id, [
+            'item_id' => $item,
+            'source' => 'legacy_opening_stock',
+        ]);
+
+        return (object) ['id' => $id, 'sku' => strtoupper($data['sku']), 'item_name' => $data['name'], 'tracking_mode' => 'quantity', 'type' => 'goods'];
     }
 }

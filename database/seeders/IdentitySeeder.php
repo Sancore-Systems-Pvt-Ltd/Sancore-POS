@@ -46,6 +46,10 @@ class IdentitySeeder extends Seeder
                 'name' => 'Auditor',
                 'description' => 'Read-only access to permitted records and audit evidence.',
             ],
+            RoleCode::InventoryOfficer->value => [
+                'name' => 'Inventory Officer',
+                'description' => 'Maintains catalogue identities and inventory defaults.',
+            ],
             RoleCode::ProtectedDataExporter->value => [
                 'name' => 'Protected Data Exporter',
                 'description' => 'Separate authorization for protected exports.',
@@ -105,6 +109,16 @@ class IdentitySeeder extends Seeder
             PermissionCode::OrganizationView->value,
             PermissionCode::SetupSalesView->value,
             PermissionCode::ReportsView->value,
+        ]);
+
+        $this->syncRole(RoleCode::InventoryOfficer, [
+            PermissionCode::CatalogueView->value,
+            PermissionCode::CatalogueItemsCreate->value,
+            PermissionCode::CatalogueItemsUpdate->value,
+            PermissionCode::CatalogueItemsDeactivate->value,
+            PermissionCode::CatalogueCategoriesManage->value,
+            PermissionCode::CatalogueReferenceDataManage->value,
+            PermissionCode::CataloguePurchasePricesView->value,
         ]);
 
         $this->syncRole(RoleCode::ProtectedDataExporter, [

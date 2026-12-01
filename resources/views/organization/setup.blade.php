@@ -42,6 +42,9 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-3xl font-bold">Business setup</h1>
         <div class="flex flex-wrap items-center gap-4">
+            @can('catalogue.view')
+                <a href="{{ route('catalogue.index') }}" class="underline">Catalogue</a>
+            @endcan
             @can('identity.users.view')
                 <a href="{{ route('identity.index') }}" class="underline">Staff and access</a>
             @endcan

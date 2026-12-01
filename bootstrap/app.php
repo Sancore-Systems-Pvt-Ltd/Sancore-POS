@@ -38,7 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
             $message = $exception->getMessage() ?: 'This operation conflicts with a business rule.';
 
             if ($request->expectsJson()) {
-                return response()->json(['message' => $message, 'code' => 'business_rule_violation'], 409);
+                return response()->json(['message' => $message, 'code' => $exception->ruleCode], 409);
             }
 
             return response()->view('errors.business-rule', ['message' => $message], 409);

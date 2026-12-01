@@ -8,5 +8,6 @@ enum RoleCode: string
     case StoreManager = 'store_manager';
     case Cashier = 'cashier';
     case Auditor = 'auditor';
+    case InventoryOfficer = 'inventory_officer';
     case ProtectedDataExporter = 'protected_data_exporter';
 }

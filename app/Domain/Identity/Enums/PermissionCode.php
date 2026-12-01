@@ -55,4 +55,13 @@ enum PermissionCode: string
 
     case ApprovalsRequest = 'approvals.request';
     case ApprovalsDecide = 'approvals.decide';
+
+    case CatalogueView = 'catalogue.view';
+    case CatalogueItemsCreate = 'catalogue.items.create';
+    case CatalogueItemsUpdate = 'catalogue.items.update';
+    case CatalogueItemsDeactivate = 'catalogue.items.deactivate';
+    case CatalogueCategoriesManage = 'catalogue.categories.manage';
+    case CatalogueReferenceDataManage = 'catalogue.reference_data.manage';
+    case CataloguePurchasePricesView = 'catalogue.purchase_prices.view';
+    case CatalogueSettingsManage = 'catalogue.settings.manage';
 }

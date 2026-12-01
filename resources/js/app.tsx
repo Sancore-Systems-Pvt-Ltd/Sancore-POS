@@ -1,5 +1,14 @@
 
 import './bootstrap';
+import { createRoot } from 'react-dom/client';
+import { CatalogueApp } from './catalogue/CatalogueApp';
+import type { CatalogueBootstrap } from './catalogue/types';
+
+const catalogueRoot = document.querySelector<HTMLElement>('#catalogue-app');
+if (catalogueRoot) {
+    const bootstrap = JSON.parse(catalogueRoot.dataset.bootstrap ?? '{}') as CatalogueBootstrap;
+    createRoot(catalogueRoot).render(<CatalogueApp bootstrap={bootstrap} />);
+}
 
 const saleForm = document.querySelector<HTMLFormElement>('[data-sample-sale]');
 const quantity = saleForm?.querySelector<HTMLInputElement>('[name="quantity"]');

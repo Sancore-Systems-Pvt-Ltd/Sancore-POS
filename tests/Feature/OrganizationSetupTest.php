@@ -73,6 +73,7 @@ class OrganizationSetupTest extends TestCase
 
         $this->withoutVite()->get('/setup')
             ->assertOk()
+            ->assertSee('href="'.route('catalogue.index').'"', false)
             ->assertSee('Counter one')
             ->assertSee('Thank you');
     }
