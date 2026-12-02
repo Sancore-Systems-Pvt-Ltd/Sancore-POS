@@ -79,4 +79,16 @@ enum PermissionCode: string
     case PartiesCreditView = 'parties.credit.view';
     case PartiesCreditManage = 'parties.credit.manage';
     case PartiesStatementsView = 'parties.statements.view';
+
+    case PurchasingView = 'purchasing.view';
+    case PurchaseOrdersCreate = 'purchasing.orders.create';
+    case PurchaseOrdersUpdate = 'purchasing.orders.update';
+    case PurchaseOrdersIssue = 'purchasing.orders.issue';
+    case PurchaseOrdersCancel = 'purchasing.orders.cancel';
+    case GoodsReceiptsCreate = 'purchasing.receipts.create';
+    case GoodsReceiptsStandaloneCreate = 'purchasing.receipts.standalone.create';
+    case GoodsReceiptsPost = 'purchasing.receipts.post';
+    case GoodsReceiptsOverageApprove = 'purchasing.receipts.overage.approve';
+    case GoodsReceiptsReverse = 'purchasing.receipts.reverse';
+    case PurchasingAttachmentsManage = 'purchasing.attachments.manage';
 }

@@ -54,6 +54,10 @@ class IdentitySeeder extends Seeder
                 'name' => 'Accounts Officer',
                 'description' => 'Maintains customer, supplier, credit, and statement records.',
             ],
+            RoleCode::PurchasingOfficer->value => [
+                'name' => 'Purchasing Officer',
+                'description' => 'Creates and issues purchase orders and prepares goods receipts.',
+            ],
             RoleCode::ProtectedDataExporter->value => [
                 'name' => 'Protected Data Exporter',
                 'description' => 'Separate authorization for protected exports.',
@@ -104,6 +108,11 @@ class IdentitySeeder extends Seeder
             PermissionCode::PartiesSuppliersManage->value,
             PermissionCode::PartiesCreditView->value,
             PermissionCode::PartiesStatementsView->value,
+            PermissionCode::PurchasingView->value,
+            PermissionCode::PurchaseOrdersIssue->value,
+            PermissionCode::PurchaseOrdersCancel->value,
+            PermissionCode::GoodsReceiptsOverageApprove->value,
+            PermissionCode::GoodsReceiptsReverse->value,
         ]);
 
         $this->syncRole(RoleCode::Cashier, [
@@ -126,6 +135,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::PartiesView->value,
             PermissionCode::PartiesCreditView->value,
             PermissionCode::PartiesStatementsView->value,
+            PermissionCode::PurchasingView->value,
         ]);
 
         $this->syncRole(RoleCode::InventoryOfficer, [
@@ -136,6 +146,10 @@ class IdentitySeeder extends Seeder
             PermissionCode::CatalogueCategoriesManage->value,
             PermissionCode::CatalogueReferenceDataManage->value,
             PermissionCode::CataloguePurchasePricesView->value,
+            PermissionCode::PurchasingView->value,
+            PermissionCode::GoodsReceiptsCreate->value,
+            PermissionCode::GoodsReceiptsStandaloneCreate->value,
+            PermissionCode::GoodsReceiptsPost->value,
         ]);
 
         $this->syncRole(RoleCode::AccountsOfficer, [
@@ -147,6 +161,20 @@ class IdentitySeeder extends Seeder
             PermissionCode::PartiesCreditManage->value,
             PermissionCode::PartiesStatementsView->value,
             PermissionCode::PricingView->value,
+        ]);
+
+        $this->syncRole(RoleCode::PurchasingOfficer, [
+            PermissionCode::PurchasingView->value,
+            PermissionCode::PurchaseOrdersCreate->value,
+            PermissionCode::PurchaseOrdersUpdate->value,
+            PermissionCode::PurchaseOrdersIssue->value,
+            PermissionCode::PurchaseOrdersCancel->value,
+            PermissionCode::GoodsReceiptsCreate->value,
+            PermissionCode::GoodsReceiptsStandaloneCreate->value,
+            PermissionCode::PurchasingAttachmentsManage->value,
+            PermissionCode::CatalogueView->value,
+            PermissionCode::CataloguePurchasePricesView->value,
+            PermissionCode::PartiesView->value,
         ]);
 
         $this->syncRole(RoleCode::ProtectedDataExporter, [
