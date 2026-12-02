@@ -6,6 +6,9 @@ use App\Domain\Catalogue\Services\CatalogueAudit;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\ApprovalService;
 use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Pricing\Actions\MaintainDefaultPrice;
+use App\Domain\Pricing\Actions\PreservePricingSnapshot;
+use App\Domain\Pricing\Services\PricingCalculator;
 use App\Models\User;
 use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Database\Query\Builder;
@@ -17,6 +20,9 @@ final class SetupPosting
         private readonly AuthorizationService $authorization,
         private readonly ApprovalService $approvals,
         private readonly CatalogueAudit $catalogueAudit,
+        private readonly PricingCalculator $pricing,
+        private readonly PreservePricingSnapshot $preservePricing,
+        private readonly MaintainDefaultPrice $defaultPrice,
     ) {}
 
     public static function reconciledSales(): Builder
@@ -25,9 +31,10 @@ final class SetupPosting
             ->join('setup_sale_payments as payment', 'payment.sale_id', '=', 'sale.id')
             ->join('setup_sale_stock_movements as movement', 'movement.sale_id', '=', 'sale.id')
             ->join('opening_stock as opening', 'opening.id', '=', 'movement.opening_stock_id')
+            ->join('pricing_calculations as pricing', 'pricing.id', '=', 'sale.pricing_calculation_id')
             ->whereColumn('sale.total_minor', 'payment.amount_minor')
             ->whereRaw('COALESCE(payment.tendered_minor, payment.amount_minor) >= payment.amount_minor')
-            ->whereRaw('sale.total_minor = sale.quantity * sale.unit_price_minor')
+            ->whereColumn('sale.total_minor', 'pricing.payable_minor')
             ->whereRaw('movement.quantity_delta = -CAST(sale.quantity AS SIGNED)')
             ->whereColumn('sale.sku', 'opening.sku')
             ->whereColumn('sale.currency', 'opening.currency')
@@ -89,7 +96,28 @@ final class SetupPosting
                 403,
             );
 
+            $requestHash = hash('sha256', json_encode([
+                'actor_id' => $actor->id,
+                'register_id' => (int) $data['register_id'],
+                'opening_stock_id' => (int) $data['opening_stock_id'],
+                'tender_id' => (int) $data['tender_id'],
+                'quantity' => (int) $data['quantity'],
+                'override_price' => $override,
+                'unit_price_minor' => $data['unit_price_minor'] ?? null,
+                'line_discount' => $data['line_discount'] ?? null,
+                'document_discount' => $data['document_discount'] ?? null,
+                'charges' => $data['charges'] ?? [],
+                'tax_exemption_code' => $data['tax_exemption_code'] ?? null,
+                'amount_minor' => $data['amount_minor'] ?? null,
+            ], JSON_THROW_ON_ERROR));
             $existing = DB::table('setup_sales')->where('request_id', $data['request_id'])->lockForUpdate()->first();
+            if ($existing) {
+                if (! hash_equals($existing->request_hash, $requestHash)) {
+                    throw new BusinessRuleException('This request was already posted with different details.');
+                }
+
+                return (int) $existing->id;
+            }
             $stock = DB::table('opening_stock')->where('id', $data['opening_stock_id'])->lockForUpdate()->first();
             if ($stock !== null && $stock->item_variant_id === null) {
                 $variant = $this->catalogueVariant((array) $stock, $actor);
@@ -109,19 +137,13 @@ final class SetupPosting
                     throw new BusinessRuleException('The setup sale supports quantity-tracked goods only.');
                 }
             }
-            $price = $existing
-                ? ($data['unit_price_minor'] ?? $existing->unit_price_minor)
-                : ($override ? $data['unit_price_minor'] : ($stock?->selling_price_minor ?? null));
-            if ($price === null) {
-                throw new BusinessRuleException('Set a selling price for this item before posting.');
-            }
-
-            if ($override && ! $this->authorization->allows(
+            $canOverride = $this->authorization->allows(
                 $actor,
                 PermissionCode::PricesOverride,
                 (int) $register->location_id,
                 (int) $register->id,
-            )) {
+            );
+            if ($override && ! $canOverride) {
                 $approvalId = (int) ($data['approval_id'] ?? 0);
                 abort_if($approvalId < 1, 403);
                 $this->approvals->consume(
@@ -130,33 +152,53 @@ final class SetupPosting
                     PermissionCode::PricesOverride,
                     (int) $register->location_id,
                     (int) $register->id,
-                    (int) $price,
+                    (int) $data['unit_price_minor'],
                 );
+                $canOverride = true;
             }
-            if (! $existing && ! $override && isset($data['unit_price_minor']) && (int) $price !== (int) $data['unit_price_minor']) {
+            $hasExemption = ! empty($data['tax_exemption_code']);
+            abort_if($hasExemption && ! $this->authorization->allows(
+                $actor,
+                PermissionCode::PricingTaxExemptionsApply,
+                (int) $register->location_id,
+                (int) $register->id,
+            ), 403);
+            $line = [
+                'line_key' => 'setup-sale-line',
+                'item_variant_id' => (int) $stock?->item_variant_id,
+                'quantity' => (string) $data['quantity'],
+                'line_discount' => $data['line_discount'] ?? null,
+                'charges' => $data['charges'] ?? [],
+                'tax_exemption_code' => $data['tax_exemption_code'] ?? null,
+            ];
+            if ($override) {
+                $line['override_unit_price_minor'] = (int) $data['unit_price_minor'];
+                $line['override_reason'] = $data['override_reason'] ?? 'Approved setup-sale price override';
+                $line['override_approval_id'] = $data['approval_id'] ?? null;
+            }
+            $calculation = $this->pricing->calculate([
+                'currency' => $settings->currency,
+                'effective_date' => now()->toDateString(),
+                'lines' => [$line],
+                'document_discount' => $data['document_discount'] ?? null,
+                'document_charges' => $data['document_charges'] ?? [],
+                'allow_override' => $canOverride,
+                'allow_discount' => $this->authorization->allows(
+                    $actor, PermissionCode::DiscountsApply, (int) $register->location_id, (int) $register->id,
+                ),
+                'allow_charge' => $this->authorization->allows(
+                    $actor, PermissionCode::ChargesApply, (int) $register->location_id, (int) $register->id,
+                ),
+            ]);
+            $price = (int) $calculation['lines'][0]['unit_price_minor'];
+            if (! $override && isset($data['unit_price_minor']) && $price !== (int) $data['unit_price_minor']) {
                 throw new BusinessRuleException('The selling price changed. Refresh the sample sale and try again.');
             }
 
-            $total = (int) $data['quantity'] * (int) $price;
+            $total = (int) $calculation['payable_minor'];
             $received = (int) ($data['amount_minor'] ?? $total);
             if ($received < $total) {
                 throw new BusinessRuleException('The amount received must cover the sale total.');
-            }
-
-            $requestValues = [
-                $actor->id, $register->id, (int) $data['opening_stock_id'], (int) $data['tender_id'],
-                (int) $data['quantity'], (int) $price, $total,
-            ];
-            if ($received !== $total) {
-                $requestValues[] = $received;
-            }
-            $hash = hash('sha256', json_encode($requestValues, JSON_THROW_ON_ERROR));
-            if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash)) {
-                    throw new BusinessRuleException('This request was already posted with different details.');
-                }
-
-                return (int) $existing->id;
             }
 
             $tender = DB::table('tenders')->where('id', $data['tender_id'])->sharedLock()->first();
@@ -170,9 +212,10 @@ final class SetupPosting
                 throw new BusinessRuleException('The amount received must equal the sale total for this payment method.');
             }
 
+            $pricingCalculationId = $this->preservePricing->handle($actor, $calculation);
             $sale = DB::table('setup_sales')->insertGetId([
                 'request_id' => $data['request_id'],
-                'request_hash' => $hash,
+                'request_hash' => $requestHash,
                 'document_number' => $allocate($register->id, 'SMP'),
                 'register_id' => $register->id,
                 'posted_by' => $actor->id,
@@ -182,6 +225,7 @@ final class SetupPosting
                 'quantity' => $data['quantity'],
                 'unit_price_minor' => $price,
                 'total_minor' => $total,
+                'pricing_calculation_id' => $pricingCalculationId,
                 'posted_at' => now(),
             ]);
             DB::table('setup_sale_payments')->insert([
@@ -257,6 +301,12 @@ final class SetupPosting
             'tracking_mode' => 'quantity', 'returnable' => true, 'is_default' => true, 'active' => true,
             'created_at' => $now, 'updated_at' => $now,
         ]);
+        $this->defaultPrice->createForVariant(
+            $actor,
+            $id,
+            (int) ($data['selling_price_minor'] ?? 0),
+            'NO_TAX',
+        );
         $this->catalogueAudit->record($actor->id, 'item_created', 'item', $item, [
             'source' => 'legacy_opening_stock',
         ]);

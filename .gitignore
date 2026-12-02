@@ -20,6 +20,8 @@
 /storage/*.key
 /storage/pail
 /vendor
+/docs/user-manual/
 Homestead.json
 Homestead.yaml
 Thumbs.db
+env

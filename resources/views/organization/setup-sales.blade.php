@@ -32,7 +32,7 @@
         @if (session('status'))
             <p role="status">{{ session('status') }}</p>
         @endif
-        <p>Use this setup flow for whole-unit stock and a single-item sample sale. Posting changes the stock balance in this workspace.</p>
+        <p>Use this setup flow for whole-unit stock and a server-priced sample sale. Posting changes the stock balance in this workspace.</p>
 
         @if ($admin)
             <section class="rounded-lg border bg-white p-5">
@@ -110,7 +110,7 @@
                                 <option value="">Choose {{ strtolower($label) }}</option>
                                 @foreach ($options as $option)
                                     <option value="{{ $option->id }}" @selected(old($name) == $option->id)
-                                        @if ($name === 'opening_stock_id') data-unit-price="{{ $option->selling_price_minor }}" @endif
+                                        @if ($name === 'opening_stock_id') data-unit-price="{{ $option->selling_price_minor }}" data-variant-id="{{ $option->item_variant_id }}" @endif
                                         @if ($name === 'tender_id') data-tender-type="{{ $option->type }}" @endif>
                                         {{ $option->name }}
                                         @if ($name === 'register_id') ({{ $option->location_name }} / {{ $option->code }}) @endif
@@ -152,6 +152,31 @@
                         @endif
                         <p id="sale-unit-price-help" class="mt-1 text-sm text-gray-700">Uses the item’s saved selling price.</p>
                     </div>
+                    @if ($canApplyDiscounts)
+                        <div class="rounded border border-gray-200 p-3">
+                            <p class="font-semibold">Authorized discounts</p>
+                            <label class="mt-2 block text-sm">Line discount method
+                                <select name="line_discount[method]" data-line-discount-method class="{{ $fieldClass }}"><option value="">None</option><option value="amount">Amount</option><option value="percentage">Percentage</option></select>
+                            </label>
+                            <input name="line_discount[amount_minor]" data-line-discount-amount class="{{ $fieldClass }}" type="number" min="0" placeholder="Line discount amount" disabled>
+                            <input name="line_discount[percentage]" data-line-discount-percentage class="{{ $fieldClass }}" type="number" min="0" max="100" step="0.0001" placeholder="Line discount percentage" disabled>
+                            <label class="mt-2 block text-sm">Document discount method
+                                <select name="document_discount[method]" data-document-discount-method class="{{ $fieldClass }}"><option value="">None</option><option value="amount">Amount</option><option value="percentage">Percentage</option></select>
+                            </label>
+                            <input name="document_discount[amount_minor]" data-document-discount-amount class="{{ $fieldClass }}" type="number" min="0" placeholder="Document discount amount" disabled>
+                            <input name="document_discount[percentage]" data-document-discount-percentage class="{{ $fieldClass }}" type="number" min="0" max="100" step="0.0001" placeholder="Document discount percentage" disabled>
+                        </div>
+                    @endif
+                    @if ($canApplyCharges && $chargeDefinitions->isNotEmpty())
+                        <fieldset class="rounded border border-gray-200 p-3"><legend class="font-semibold">Permitted charges</legend>
+                            @foreach ($chargeDefinitions as $charge)
+                                <label class="mt-2 flex items-center gap-2"><input type="checkbox" name="{{ $charge->scope === 'line' ? 'charges' : 'document_charges' }}[]" value="{{ $charge->code }}" data-pricing-control> {{ $charge->name }} ({{ $charge->scope }})</label>
+                            @endforeach
+                        </fieldset>
+                    @endif
+                    @if ($canApplyTaxExemptions && $taxExemptions->isNotEmpty())
+                        <label>Tax exemption<select name="tax_exemption_code" data-pricing-control class="{{ $fieldClass }}"><option value="">None</option>@foreach($taxExemptions as $exemption)<option value="{{ $exemption->code }}">{{ $exemption->name }}</option>@endforeach</select></label>
+                    @endif
                     <div>
                         <label for="sale-payment-amount">Payment amount in minor currency units</label>
                         <input id="sale-payment-amount" name="amount_minor" type="number" min="1" max="1000000000000000"
@@ -167,6 +192,9 @@
                             Change due <output data-sale-change>—</output>
                         </p>
                     </div>
+                    <dl data-pricing-preview class="sm:col-span-2 grid grid-cols-2 gap-2 rounded border border-gray-200 bg-gray-50 p-3 text-sm">
+                        <dt>Subtotal</dt><dd data-preview-subtotal>—</dd><dt>Discounts</dt><dd data-preview-discounts>—</dd><dt>Charges</dt><dd data-preview-charges>—</dd><dt>Tax</dt><dd data-preview-tax>—</dd><dt>Rounding</dt><dd data-preview-rounding>—</dd><dt class="font-bold">Payable</dt><dd class="font-bold" data-preview-payable>—</dd>
+                    </dl>
                     <div class="sm:col-span-2"><button class="{{ $buttonClass }}">Post sample sale</button></div>
                 </form>
             @endif
