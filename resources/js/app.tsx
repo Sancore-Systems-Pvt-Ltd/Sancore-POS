@@ -1,5 +1,5 @@
-
 import './bootstrap';
+import axios from 'axios';
 import { createRoot } from 'react-dom/client';
 import { CatalogueApp } from './catalogue/CatalogueApp';
 import type { CatalogueBootstrap } from './catalogue/types';
@@ -21,30 +21,96 @@ const editPayment = saleForm?.querySelector<HTMLInputElement>('[data-edit-paymen
 const saleTotal = saleForm?.querySelector<HTMLOutputElement>('[data-sale-total]');
 const changeDue = saleForm?.querySelector<HTMLOutputElement>('[data-sale-change]');
 
-if (quantity && item && unitPrice && tender && payment && editPayment && saleTotal && changeDue) {
-    const updatePayment = () => {
-        const total = quantity.validity.valid && Number.isSafeInteger(unitPrice.valueAsNumber)
-            && unitPrice.valueAsNumber >= 1 && unitPrice.valueAsNumber <= 1000000000
-            ? quantity.valueAsNumber * unitPrice.valueAsNumber
-            : null;
-        const canEditPayment = total !== null && tender.selectedOptions[0]?.dataset.tenderType === 'cash';
-        if (!canEditPayment) {
-            editPayment.checked = false;
-        }
+if (saleForm && quantity && item && unitPrice && tender && payment && editPayment && saleTotal && changeDue) {
+    const previewSubtotal = saleForm.querySelector<HTMLElement>('[data-preview-subtotal]');
+    const previewDiscounts = saleForm.querySelector<HTMLElement>('[data-preview-discounts]');
+    const previewCharges = saleForm.querySelector<HTMLElement>('[data-preview-charges]');
+    const previewTax = saleForm.querySelector<HTMLElement>('[data-preview-tax]');
+    const previewRounding = saleForm.querySelector<HTMLElement>('[data-preview-rounding]');
+    const previewPayable = saleForm.querySelector<HTMLElement>('[data-preview-payable]');
+    let quotedTotal: number | null = null;
+    let quoteTimer = 0;
 
+    const updatePayment = () => {
+        const total = quotedTotal;
+        const canEditPayment = total !== null && tender.selectedOptions[0]?.dataset.tenderType === 'cash';
+        if (!canEditPayment) editPayment.checked = false;
         const editing = canEditPayment && editPayment.checked;
         editPayment.disabled = !canEditPayment;
         payment.disabled = total === null;
         payment.readOnly = !editing;
         payment.required = editing;
         payment.min = String(total ?? 1);
-        if (!editing) {
-            payment.value = total === null ? '' : String(total);
-        }
+        if (!editing) payment.value = total === null ? '' : String(total);
         saleTotal.value = total === null ? '—' : String(total);
         changeDue.value = total !== null && payment.validity.valid
             ? String(payment.valueAsNumber - total)
             : '—';
+    };
+
+    const discount = (prefix: 'line' | 'document') => {
+        const method = saleForm.querySelector<HTMLSelectElement>(`[data-${prefix}-discount-method]`);
+        const amount = saleForm.querySelector<HTMLInputElement>(`[data-${prefix}-discount-amount]`);
+        const percentage = saleForm.querySelector<HTMLInputElement>(`[data-${prefix}-discount-percentage]`);
+        if (!method?.value) return null;
+        if (method.value === 'amount' && amount?.validity.valid && amount.value !== '') {
+            return { method: 'amount', amount_minor: amount.valueAsNumber };
+        }
+        if (method.value === 'percentage' && percentage?.validity.valid && percentage.value !== '') {
+            return { method: 'percentage', percentage: percentage.value };
+        }
+        return null;
+    };
+
+    const renderQuote = (quote: Record<string, number>) => {
+        if (previewSubtotal) previewSubtotal.textContent = String(quote.subtotal_minor);
+        if (previewDiscounts) previewDiscounts.textContent = String(quote.line_discount_minor + quote.document_discount_minor);
+        if (previewCharges) previewCharges.textContent = String(quote.charge_minor);
+        if (previewTax) previewTax.textContent = String(quote.tax_minor);
+        if (previewRounding) previewRounding.textContent = String(quote.rounding_adjustment_minor);
+        if (previewPayable) previewPayable.textContent = String(quote.payable_minor);
+    };
+
+    const loadQuote = async () => {
+        const selected = item.selectedOptions[0];
+        const variantId = Number(selected?.dataset.variantId ?? 0);
+        if (!variantId || !quantity.validity.valid || quantity.value === '') {
+            quotedTotal = null;
+            updatePayment();
+            return;
+        }
+        const line: Record<string, unknown> = { item_variant_id: variantId, quantity: quantity.value };
+        if (overridePrice?.checked && unitPrice.validity.valid) {
+            line.override_unit_price_minor = unitPrice.valueAsNumber;
+            line.override_reason = 'Cashier-entered sample-sale override';
+        }
+        const lineDiscount = discount('line');
+        if (lineDiscount) line.line_discount = lineDiscount;
+        const exemption = saleForm.querySelector<HTMLSelectElement>('[name="tax_exemption_code"]')?.value;
+        if (exemption) line.tax_exemption_code = exemption;
+        line.charges = Array.from(saleForm.querySelectorAll<HTMLInputElement>('[name="charges[]"]:checked'))
+            .map((field) => field.value);
+
+        try {
+            const response = await axios.post('/pricing/quote', {
+                lines: [line],
+                document_discount: discount('document'),
+                document_charges: Array.from(saleForm.querySelectorAll<HTMLInputElement>('[name="document_charges[]"]:checked'))
+                    .map((field) => field.value),
+            });
+            const quote = response.data.data as Record<string, number>;
+            quotedTotal = quote.payable_minor;
+            renderQuote(quote);
+        } catch {
+            quotedTotal = null;
+            if (previewPayable) previewPayable.textContent = 'Unable to calculate';
+        }
+        updatePayment();
+    };
+
+    const scheduleQuote = () => {
+        window.clearTimeout(quoteTimer);
+        quoteTimer = window.setTimeout(() => void loadQuote(), 150);
     };
 
     const loadPrice = () => {
@@ -55,11 +121,12 @@ if (quantity && item && unitPrice && tender && payment && editPayment && saleTot
         unitPrice.disabled = !item.value || (!savedPrice && !editing);
         unitPrice.placeholder = item.value ? 'Selling price needed' : 'Select an item';
         unitPrice.value = savedPrice;
-        updatePayment();
+        quotedTotal = null;
+        scheduleQuote();
     };
 
-    quantity.addEventListener('input', updatePayment);
-    unitPrice.addEventListener('input', updatePayment);
+    quantity.addEventListener('input', scheduleQuote);
+    unitPrice.addEventListener('input', scheduleQuote);
     tender.addEventListener('change', updatePayment);
     editPayment.addEventListener('change', updatePayment);
     payment.addEventListener('input', updatePayment);
@@ -73,6 +140,20 @@ if (quantity && item && unitPrice && tender && payment && editPayment && saleTot
     if (overridePrice) {
         overridePrice.disabled = !item.value;
         overridePrice.addEventListener('change', loadPrice);
+    }
+    for (const method of saleForm.querySelectorAll<HTMLSelectElement>('[data-line-discount-method], [data-document-discount-method]')) {
+        method.addEventListener('change', () => {
+            const prefix = method.hasAttribute('data-line-discount-method') ? 'line' : 'document';
+            const amount = saleForm.querySelector<HTMLInputElement>(`[data-${prefix}-discount-amount]`);
+            const percentage = saleForm.querySelector<HTMLInputElement>(`[data-${prefix}-discount-percentage]`);
+            if (amount) amount.disabled = method.value !== 'amount';
+            if (percentage) percentage.disabled = method.value !== 'percentage';
+            scheduleQuote();
+        });
+    }
+    for (const control of saleForm.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-line-discount-amount], [data-line-discount-percentage], [data-document-discount-amount], [data-document-discount-percentage], [data-pricing-control]')) {
+        control.addEventListener('input', scheduleQuote);
+        control.addEventListener('change', scheduleQuote);
     }
     loadPrice();
 }

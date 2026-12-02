@@ -6,9 +6,12 @@ use App\Domain\Identity\Actions\AssignRole;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Enums\RoleCode;
 use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Pricing\Actions\MaintainDefaultPrice;
+use App\Domain\Pricing\Services\PriceResolver;
 use App\Organization\AllocateDocumentNumber;
 use App\Organization\SetupAudit;
 use App\Organization\SetupPosting;
+use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -60,10 +63,14 @@ class SetupPostingController
         return redirect()->route('setup-sales.show', [], 303)->with('status', 'Opening stock posted.');
     }
 
-    public function price(Request $request, int $stock, AuthorizationService $authorization): RedirectResponse
-    {
+    public function price(
+        Request $request,
+        int $stock,
+        AuthorizationService $authorization,
+        MaintainDefaultPrice $defaultPrice,
+    ): RedirectResponse {
         $data = $request->validate(['selling_price_minor' => ['required', 'integer', 'between:1,1000000000']]);
-        DB::transaction(function () use ($request, $stock, $data, $authorization) {
+        DB::transaction(function () use ($request, $stock, $data, $authorization, $defaultPrice) {
             $item = DB::table('opening_stock')->where('id', $stock);
             $previous = $item->lockForUpdate()->first(['selling_price_minor', 'location_id', 'item_variant_id']);
             abort_if($previous === null, 404);
@@ -81,6 +88,13 @@ class SetupPostingController
                     'sales_price_minor' => $data['selling_price_minor'],
                     'updated_at' => now(),
                 ]);
+                $taxCode = DB::table('item_variants')->where('id', $previous->item_variant_id)->value('tax_code');
+                $defaultPrice->syncCurrent(
+                    $request->user(),
+                    (int) $previous->item_variant_id,
+                    (int) $data['selling_price_minor'],
+                    $taxCode,
+                );
             }
             SetupAudit::record($request->user()->id, 'price_updated', 'opening_stock', $stock, [
                 'previous_minor' => $previous->selling_price_minor,
@@ -92,7 +106,7 @@ class SetupPostingController
             ->with('status', 'Selling price saved.');
     }
 
-    public function show(Request $request, AuthorizationService $authorization): View
+    public function show(Request $request, AuthorizationService $authorization, PriceResolver $priceResolver): View
     {
         $admin = $authorization->allows($request->user(), PermissionCode::OrganizationView);
         $globalAccess = $authorization->hasRole($request->user(), RoleCode::Administrator);
@@ -105,6 +119,25 @@ class SetupPostingController
                 ->where('register_staff.user_id', $request->user()->id);
         }
         $registers = $registers->orderBy('registers.name')->get();
+
+        $stock = DB::table('opening_stock')
+            ->join('item_variants', 'item_variants.id', '=', 'opening_stock.item_variant_id')
+            ->join('items', 'items.id', '=', 'item_variants.item_id')
+            ->whereIn('opening_stock.location_id', $registers->pluck('location_id'))
+            ->where('opening_stock.available_quantity', '>', 0)
+            ->where('item_variants.active', true)->where('items.active', true)
+            ->orderBy('opening_stock.sku')
+            ->get([
+                'opening_stock.id', 'opening_stock.location_id', 'opening_stock.item_variant_id',
+                'opening_stock.sku', 'opening_stock.name', 'opening_stock.available_quantity',
+            ]);
+        foreach ($stock as $row) {
+            try {
+                $row->selling_price_minor = $priceResolver->resolve((int) $row->item_variant_id, now()->toDateString())->unit_price_minor;
+            } catch (BusinessRuleException) {
+                $row->selling_price_minor = null;
+            }
+        }
 
         return view('organization.setup-sales', [
             'admin' => $admin,
@@ -120,17 +153,7 @@ class SetupPostingController
                 ->where('items.type', 'goods')->where('item_variants.tracking_mode', 'quantity')
                 ->orderBy('items.name')->orderBy('item_variants.sku')
                 ->get(['item_variants.id', 'item_variants.sku', 'items.name']),
-            'stock' => DB::table('opening_stock')
-                ->join('item_variants', 'item_variants.id', '=', 'opening_stock.item_variant_id')
-                ->join('items', 'items.id', '=', 'item_variants.item_id')
-                ->whereIn('opening_stock.location_id', $registers->pluck('location_id'))
-                ->where('opening_stock.available_quantity', '>', 0)
-                ->where('item_variants.active', true)->where('items.active', true)
-                ->orderBy('opening_stock.sku')
-                ->get([
-                    'opening_stock.id', 'opening_stock.location_id', 'opening_stock.sku', 'opening_stock.name',
-                    'opening_stock.available_quantity', 'opening_stock.selling_price_minor',
-                ]),
+            'stock' => $stock,
             'tenders' => DB::table('tenders')->where('active', true)->orderBy('name')->get(),
             'requestId' => (string) Str::uuid(),
             'sales' => $admin
@@ -138,6 +161,11 @@ class SetupPostingController
                     ->latest('id')->limit(20)->get(['id', 'document_number'])
                 : collect(),
             'canOverridePrice' => $authorization->allows($request->user(), PermissionCode::PricesOverride),
+            'canApplyDiscounts' => $authorization->allows($request->user(), PermissionCode::DiscountsApply),
+            'canApplyCharges' => $authorization->allows($request->user(), PermissionCode::ChargesApply),
+            'canApplyTaxExemptions' => $authorization->allows($request->user(), PermissionCode::PricingTaxExemptionsApply),
+            'chargeDefinitions' => DB::table('charge_definitions')->where('active', true)->orderBy('name')->get(),
+            'taxExemptions' => DB::table('tax_exemptions')->where('active', true)->orderBy('name')->get(),
             'canRequestApproval' => $authorization->allows($request->user(), PermissionCode::ApprovalsRequest),
             'approvedPriceOverrides' => DB::table('approvals')
                 ->join('permissions', 'permissions.id', '=', 'approvals.permission_id')
@@ -152,6 +180,11 @@ class SetupPostingController
 
     public function store(Request $request, SetupPosting $posting, AllocateDocumentNumber $allocate): RedirectResponse
     {
+        foreach (['line_discount', 'document_discount'] as $discount) {
+            if ($request->input($discount.'.method') === '') {
+                $request->merge([$discount => null]);
+            }
+        }
         $data = $request->validate([
             'request_id' => ['required', 'uuid'],
             'register_id' => ['required', 'integer'],
@@ -162,6 +195,18 @@ class SetupPostingController
             'override_price' => ['sometimes', 'boolean'],
             'amount_minor' => ['sometimes', 'required', 'integer', 'between:1,1000000000000000'],
             'approval_id' => ['sometimes', 'nullable', 'integer', 'exists:approvals,id'],
+            'override_reason' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'tax_exemption_code' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'line_discount' => ['sometimes', 'nullable', 'array'],
+            'line_discount.method' => ['required_with:line_discount', 'in:amount,percentage'],
+            'line_discount.amount_minor' => ['required_if:line_discount.method,amount', 'integer', 'min:0'],
+            'line_discount.percentage' => ['required_if:line_discount.method,percentage', 'numeric', 'between:0,100'],
+            'document_discount' => ['sometimes', 'nullable', 'array'],
+            'document_discount.method' => ['required_with:document_discount', 'in:amount,percentage'],
+            'document_discount.amount_minor' => ['required_if:document_discount.method,amount', 'integer', 'min:0'],
+            'document_discount.percentage' => ['required_if:document_discount.method,percentage', 'numeric', 'between:0,100'],
+            'charges' => ['sometimes', 'array'], 'charges.*' => ['string', 'max:40'],
+            'document_charges' => ['sometimes', 'array'], 'document_charges.*' => ['string', 'max:40'],
         ]);
         if ($request->boolean('override_price')) {
             $request->validate(['unit_price_minor' => ['required', 'integer', 'between:1,1000000000']]);
@@ -186,6 +231,13 @@ class SetupPostingController
 
         return view('organization.sample-sale-receipt', [
             'sale' => $document,
+            'pricing' => $document->pricing_calculation_id === null
+                ? null
+                : DB::table('pricing_calculations')->find($document->pricing_calculation_id),
+            'pricingLines' => $document->pricing_calculation_id === null
+                ? collect()
+                : DB::table('pricing_calculation_lines')->where('pricing_calculation_id', $document->pricing_calculation_id)
+                    ->orderBy('position')->get(),
             'payment' => DB::table('setup_sale_payments')->where('sale_id', $sale)->first(),
             'movement' => DB::table('setup_sale_stock_movements')->where('sale_id', $sale)->first(['quantity_delta']),
             'reconciled' => SetupPosting::reconciledSales()->where('sale.id', $sale)->exists(),

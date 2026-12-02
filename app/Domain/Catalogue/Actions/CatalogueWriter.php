@@ -8,6 +8,7 @@ use App\Domain\Catalogue\Enums\TrackingMode;
 use App\Domain\Catalogue\Services\CatalogueAudit;
 use App\Domain\Catalogue\Services\CombinationKey;
 use App\Domain\Catalogue\Services\IdentifierNormalizer;
+use App\Domain\Pricing\Actions\MaintainDefaultPrice;
 use App\Models\User;
 use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Database\QueryException;
@@ -21,6 +22,7 @@ final class CatalogueWriter
         private readonly IdentifierNormalizer $normalizeIdentifier,
         private readonly CombinationKey $combinationKey,
         private readonly StockAvailability $availability,
+        private readonly MaintainDefaultPrice $defaultPrice,
     ) {}
 
     public function createItem(User $actor, array $data): int
@@ -179,6 +181,14 @@ final class CatalogueWriter
                     'sku', 'sales_price_minor', 'purchase_price_minor', 'tax_code', 'tracking_mode',
                     'reorder_level', 'preferred_supplier_id', 'returnable', 'warranty_duration_days', 'active',
                 ]) + ['updated_at' => now()]);
+                if (array_key_exists('sales_price_minor', $data) || array_key_exists('tax_code', $data)) {
+                    $this->defaultPrice->syncCurrent(
+                        $actor,
+                        $variantId,
+                        (int) $next['sales_price_minor'],
+                        $next['tax_code'] ?? null,
+                    );
+                }
                 $this->audit->record($actor->id, 'variant_updated', 'item_variant', $variantId, [
                     'fields' => array_keys($data),
                 ]);
@@ -342,6 +352,12 @@ final class CatalogueWriter
             'created_at' => $now,
             'updated_at' => $now,
         ]);
+        $this->defaultPrice->createForVariant(
+            $actor,
+            $variantId,
+            (int) $resolved['sales_price_minor'],
+            $resolved['tax_code'] ?? null,
+        );
         foreach ($selectedValueIds as $valueId) {
             DB::table('item_variant_values')->insert([
                 'item_variant_id' => $variantId,

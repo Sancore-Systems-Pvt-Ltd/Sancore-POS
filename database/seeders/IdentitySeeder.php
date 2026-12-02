@@ -94,6 +94,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::SetupSalesPost->value,
             PermissionCode::ReceiptsPrint->value,
             PermissionCode::ApprovalsRequest->value,
+            PermissionCode::PricingView->value,
         ]);
 
         $this->syncRole(RoleCode::Cashier, [
@@ -101,6 +102,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::SetupSalesPost->value,
             PermissionCode::ReceiptsPrint->value,
             PermissionCode::ApprovalsRequest->value,
+            PermissionCode::PricingView->value,
         ]);
 
         $this->syncRole(RoleCode::Auditor, [
@@ -109,6 +111,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::OrganizationView->value,
             PermissionCode::SetupSalesView->value,
             PermissionCode::ReportsView->value,
+            PermissionCode::PricingView->value,
         ]);
 
         $this->syncRole(RoleCode::InventoryOfficer, [

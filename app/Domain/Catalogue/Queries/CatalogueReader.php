@@ -3,12 +3,17 @@
 namespace App\Domain\Catalogue\Queries;
 
 use App\Domain\Catalogue\Contracts\StockAvailability;
+use App\Domain\Pricing\Services\PriceResolver;
+use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 final class CatalogueReader
 {
-    public function __construct(private readonly StockAvailability $availability) {}
+    public function __construct(
+        private readonly StockAvailability $availability,
+        private readonly PriceResolver $prices,
+    ) {}
 
     public function search(array $filters, bool $showPurchasePrices): array
     {
@@ -94,6 +99,14 @@ final class CatalogueReader
             ])->groupBy('item_variant_id');
 
         $variantData = $variants->map(function ($variant) use ($item, $availability, $identifiers, $images, $attributeValues, $showPurchasePrices): array {
+            try {
+                $resolvedPrice = $this->prices->resolve((int) $variant->id, now()->toDateString());
+                $effectivePrice = (int) $resolvedPrice->unit_price_minor;
+                $effectiveTaxCode = $resolvedPrice->entry_tax_profile_code ?? $resolvedPrice->variant_tax_code;
+            } catch (BusinessRuleException) {
+                $effectivePrice = (int) $variant->sales_price_minor;
+                $effectiveTaxCode = $variant->tax_code;
+            }
             $data = [
                 'id' => (int) $variant->id,
                 'sku' => $variant->sku,
@@ -113,8 +126,8 @@ final class CatalogueReader
                     'alt_text' => $image->alt_text,
                     'sort_order' => (int) $image->sort_order,
                 ])->values()->all(),
-                'sales_price_minor' => (int) $variant->sales_price_minor,
-                'tax_code' => $variant->tax_code,
+                'sales_price_minor' => $effectivePrice,
+                'tax_code' => $effectiveTaxCode,
                 'tracking_mode' => $variant->tracking_mode,
                 'reorder_level' => $variant->reorder_level,
                 'preferred_supplier_id' => $variant->preferred_supplier_id ? (int) $variant->preferred_supplier_id : null,

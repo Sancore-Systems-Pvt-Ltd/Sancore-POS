@@ -81,7 +81,12 @@ class SetupPostingTest extends TestCase
         $this->post('/sample-sales', $sale)->assertRedirect($receipt);
         $this->postJson('/sample-sales', array_replace($sale, ['quantity' => 1]))->assertConflict();
         $this->get($receipt)->assertOk()->assertSee('5000')->assertSee('Verified');
+        $this->get($receipt)->assertOk()->assertSee('Subtotal')->assertSee('Payable');
         $this->assertDatabaseCount('setup_sales', 1);
+        $this->assertDatabaseCount('pricing_calculations', 1);
+        $this->assertDatabaseHas('pricing_calculation_lines', [
+            'sku' => 'TEST-001', 'unit_price_minor' => 2500, 'total_minor' => 5000,
+        ]);
         $this->assertDatabaseHas('setup_sales', [
             'request_id' => $sale['request_id'],
             'document_number' => "MAIN-SMP-R{$register}-000100",
@@ -122,6 +127,17 @@ class SetupPostingTest extends TestCase
         $this->assertDatabaseHas('setup_audit_events', ['actor_id' => $admin->id, 'action' => 'posted', 'subject_type' => 'sample_sale']);
         $this->assertDatabaseHas('setup_sale_payments', ['amount_minor' => 6000, 'tendered_minor' => 7000]);
         $this->assertDatabaseHas('opening_stock', ['id' => $stock, 'selling_price_minor' => 2500]);
+        $this->assertDatabaseHas('pricing_audit_events', ['action' => 'price_override_applied']);
+        $discounted = array_replace($sale, [
+            'request_id' => (string) Str::uuid(), 'quantity' => 1,
+            'document_discount' => ['method' => 'amount', 'amount_minor' => 100],
+            'amount_minor' => 2400,
+        ]);
+        $discountReceipt = $this->post('/sample-sales', $discounted)->assertStatus(303)->headers->get('Location');
+        $this->get($discountReceipt)->assertOk()->assertSee('Document discount')->assertSee('2400');
+        $this->assertDatabaseHas('pricing_calculations', [
+            'document_discount_minor' => 100, 'payable_minor' => 2400,
+        ]);
         $this->post('/setup/cashier-role', ['user_id' => $cashier->id, 'enabled' => 0])->assertStatus(303);
         $this->actingAs($cashier)->get('/sample-sales')->assertForbidden();
     }
