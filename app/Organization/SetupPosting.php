@@ -6,6 +6,8 @@ use App\Domain\Catalogue\Services\CatalogueAudit;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\ApprovalService;
 use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Parties\Services\AccountLedger;
+use App\Domain\Parties\Services\CustomerCreditGuard;
 use App\Domain\Pricing\Actions\MaintainDefaultPrice;
 use App\Domain\Pricing\Actions\PreservePricingSnapshot;
 use App\Domain\Pricing\Services\PricingCalculator;
@@ -23,6 +25,8 @@ final class SetupPosting
         private readonly PricingCalculator $pricing,
         private readonly PreservePricingSnapshot $preservePricing,
         private readonly MaintainDefaultPrice $defaultPrice,
+        private readonly CustomerCreditGuard $creditGuard,
+        private readonly AccountLedger $ledger,
     ) {}
 
     public static function reconciledSales(): Builder
@@ -32,6 +36,7 @@ final class SetupPosting
             ->join('setup_sale_stock_movements as movement', 'movement.sale_id', '=', 'sale.id')
             ->join('opening_stock as opening', 'opening.id', '=', 'movement.opening_stock_id')
             ->join('pricing_calculations as pricing', 'pricing.id', '=', 'sale.pricing_calculation_id')
+            ->where('sale.settlement_type', 'tender')
             ->whereColumn('sale.total_minor', 'payment.amount_minor')
             ->whereRaw('COALESCE(payment.tendered_minor, payment.amount_minor) >= payment.amount_minor')
             ->whereColumn('sale.total_minor', 'pricing.payable_minor')
@@ -86,6 +91,8 @@ final class SetupPosting
             $register = DB::table('registers')->where('id', $data['register_id'])->lockForUpdate()->first();
             abort_if($register === null, 404);
             $override = (bool) ($data['override_price'] ?? false);
+            $settlementType = $data['settlement_type'] ?? 'tender';
+            $customerId = isset($data['customer_id']) ? (int) $data['customer_id'] : null;
             abort_unless(
                 $this->authorization->allows(
                     $actor,
@@ -100,7 +107,10 @@ final class SetupPosting
                 'actor_id' => $actor->id,
                 'register_id' => (int) $data['register_id'],
                 'opening_stock_id' => (int) $data['opening_stock_id'],
-                'tender_id' => (int) $data['tender_id'],
+                'customer_id' => $customerId,
+                'settlement_type' => $settlementType,
+                'delivery_address_id' => isset($data['delivery_address_id']) ? (int) $data['delivery_address_id'] : null,
+                'tender_id' => isset($data['tender_id']) ? (int) $data['tender_id'] : null,
                 'quantity' => (int) $data['quantity'],
                 'override_price' => $override,
                 'unit_price_minor' => $data['unit_price_minor'] ?? null,
@@ -137,6 +147,31 @@ final class SetupPosting
                     throw new BusinessRuleException('The setup sale supports quantity-tracked goods only.');
                 }
             }
+            $customer = null;
+            if ($customerId !== null) {
+                $customer = DB::table('customers as customer')
+                    ->join('parties as party', 'party.id', '=', 'customer.party_id')
+                    ->where('customer.id', $customerId)->lockForUpdate()
+                    ->first(['customer.id', 'customer.party_id', 'customer.active as customer_active', 'party.active as party_active']);
+                if ($customer === null || ! $customer->customer_active || ! $customer->party_active) {
+                    throw new BusinessRuleException('Choose an active customer.', 'inactive_customer');
+                }
+            }
+            if ($settlementType === 'credit' && $customer === null) {
+                throw new BusinessRuleException('A named customer is required for a credit sale.', 'named_customer_required');
+            }
+            if ($settlementType === 'credit') {
+                abort_unless($this->authorization->allows(
+                    $actor, PermissionCode::CreditSalesPost, (int) $register->location_id, (int) $register->id,
+                ), 403);
+            }
+            $deliveryAddressId = isset($data['delivery_address_id']) ? (int) $data['delivery_address_id'] : null;
+            if ($deliveryAddressId !== null) {
+                if ($customer === null || ! DB::table('party_addresses')->where('id', $deliveryAddressId)
+                    ->where('party_id', $customer->party_id)->where('type', 'shipping')->where('active', true)->exists()) {
+                    throw new BusinessRuleException('Delivery requires an active shipping address for the named customer.', 'invalid_delivery_address');
+                }
+            }
             $canOverride = $this->authorization->allows(
                 $actor,
                 PermissionCode::PricesOverride,
@@ -170,6 +205,11 @@ final class SetupPosting
                 'line_discount' => $data['line_discount'] ?? null,
                 'charges' => $data['charges'] ?? [],
                 'tax_exemption_code' => $data['tax_exemption_code'] ?? null,
+                'eligible_price_list_ids' => $customerId === null ? [] : DB::table('customer_price_list_assignments')
+                    ->where('customer_id', $customerId)->where('active', true)
+                    ->where('effective_from', '<=', now()->toDateString())
+                    ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', now()->toDateString()))
+                    ->pluck('price_list_id')->map(fn ($id): int => (int) $id)->all(),
             ];
             if ($override) {
                 $line['override_unit_price_minor'] = (int) $data['unit_price_minor'];
@@ -196,19 +236,24 @@ final class SetupPosting
             }
 
             $total = (int) $calculation['payable_minor'];
-            $received = (int) ($data['amount_minor'] ?? $total);
-            if ($received < $total) {
+            $credit = $settlementType === 'credit'
+                ? $this->creditGuard->authorize((int) $customerId, $total, now()->toDateString())
+                : null;
+            $received = $settlementType === 'tender' ? (int) ($data['amount_minor'] ?? $total) : 0;
+            if ($settlementType === 'tender' && $received < $total) {
                 throw new BusinessRuleException('The amount received must cover the sale total.');
             }
 
-            $tender = DB::table('tenders')->where('id', $data['tender_id'])->sharedLock()->first();
+            $tender = $settlementType === 'tender'
+                ? DB::table('tenders')->where('id', $data['tender_id'])->sharedLock()->first()
+                : null;
             if (! $stock || (int) $stock->location_id !== (int) $register->location_id || $stock->available_quantity < $data['quantity']) {
                 throw new BusinessRuleException('Choose opening stock at this register’s location with enough units.');
             }
-            if (! $tender?->active) {
+            if ($settlementType === 'tender' && ! $tender?->active) {
                 throw new BusinessRuleException('Choose an active payment method.');
             }
-            if ($received !== $total && $tender->type !== 'cash') {
+            if ($settlementType === 'tender' && $received !== $total && $tender->type !== 'cash') {
                 throw new BusinessRuleException('The amount received must equal the sale total for this payment method.');
             }
 
@@ -218,6 +263,10 @@ final class SetupPosting
                 'request_hash' => $requestHash,
                 'document_number' => $allocate($register->id, 'SMP'),
                 'register_id' => $register->id,
+                'customer_id' => $customerId,
+                'settlement_type' => $settlementType,
+                'due_date' => $credit['due_date'] ?? null,
+                'delivery_address_id' => $deliveryAddressId,
                 'posted_by' => $actor->id,
                 'currency' => $settings->currency,
                 'sku' => $stock->sku,
@@ -228,13 +277,15 @@ final class SetupPosting
                 'pricing_calculation_id' => $pricingCalculationId,
                 'posted_at' => now(),
             ]);
-            DB::table('setup_sale_payments')->insert([
-                'sale_id' => $sale,
-                'tender_id' => $tender->id,
-                'tender_name' => $tender->name,
-                'amount_minor' => $total,
-                'tendered_minor' => $received,
-            ]);
+            if ($settlementType === 'tender') {
+                DB::table('setup_sale_payments')->insert([
+                    'sale_id' => $sale,
+                    'tender_id' => $tender->id,
+                    'tender_name' => $tender->name,
+                    'amount_minor' => $total,
+                    'tendered_minor' => $received,
+                ]);
+            }
             DB::table('setup_sale_stock_movements')->insert([
                 'sale_id' => $sale,
                 'opening_stock_id' => $stock->id,
@@ -242,8 +293,27 @@ final class SetupPosting
                 'unit_cost_minor' => $stock->unit_cost_minor,
             ]);
             DB::table('opening_stock')->where('id', $stock->id)->decrement('available_quantity', $data['quantity']);
+            if ($customerId !== null) {
+                $documentNumber = (string) DB::table('setup_sales')->where('id', $sale)->value('document_number');
+                $invoice = $this->ledger->recordReceivable($actor, $customerId, [
+                    'kind' => 'invoice', 'direction' => 'debit', 'document_number' => $documentNumber,
+                    'source_type' => 'setup_sale', 'source_id' => $sale,
+                    'effective_date' => now()->toDateString(), 'due_date' => $credit['due_date'] ?? now()->toDateString(),
+                    'currency' => $settings->currency, 'amount_minor' => $total,
+                ]);
+                if ($settlementType === 'tender') {
+                    $paymentEntry = $this->ledger->recordReceivable($actor, $customerId, [
+                        'kind' => 'payment', 'direction' => 'credit', 'document_number' => $documentNumber.'-PAY',
+                        'source_type' => 'setup_sale', 'source_id' => $sale,
+                        'effective_date' => now()->toDateString(), 'currency' => $settings->currency, 'amount_minor' => $total,
+                    ]);
+                    $this->ledger->allocateReceivable($actor, $invoice, $paymentEntry, $total, now()->toDateString());
+                }
+            }
             SetupAudit::record($actor->id, 'posted', 'sample_sale', $sale, [
                 'price_overridden' => $override,
+                'customer_id' => $customerId,
+                'settlement_type' => $settlementType,
             ]);
 
             return $sale;

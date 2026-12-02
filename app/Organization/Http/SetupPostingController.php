@@ -155,6 +155,13 @@ class SetupPostingController
                 ->get(['item_variants.id', 'item_variants.sku', 'items.name']),
             'stock' => $stock,
             'tenders' => DB::table('tenders')->where('active', true)->orderBy('name')->get(),
+            'customers' => DB::table('customers as customer')->join('parties as party', 'party.id', '=', 'customer.party_id')
+                ->where('customer.active', true)->where('party.active', true)->orderBy('party.display_name')
+                ->get(['customer.id', 'customer.account_number', 'party.display_name']),
+            'shippingAddresses' => DB::table('party_addresses as address')->join('customers as customer', 'customer.party_id', '=', 'address.party_id')
+                ->where('address.type', 'shipping')->where('address.active', true)
+                ->get(['address.id', 'customer.id as customer_id', 'address.line_1', 'address.city']),
+            'canPostCredit' => $authorization->allows($request->user(), PermissionCode::CreditSalesPost),
             'requestId' => (string) Str::uuid(),
             'sales' => $admin
                 ? DB::table('setup_sales')->whereIn('register_id', $registers->pluck('id'))
@@ -180,16 +187,24 @@ class SetupPostingController
 
     public function store(Request $request, SetupPosting $posting, AllocateDocumentNumber $allocate): RedirectResponse
     {
+        if (! $request->has('settlement_type')) {
+            $request->merge(['settlement_type' => 'tender']);
+        }
+        $input = $request->all();
         foreach (['line_discount', 'document_discount'] as $discount) {
-            if ($request->input($discount.'.method') === '') {
-                $request->merge([$discount => null]);
+            if (array_key_exists($discount, $input) && blank($input[$discount]['method'] ?? null)) {
+                unset($input[$discount]);
             }
         }
+        $request->replace($input);
         $data = $request->validate([
             'request_id' => ['required', 'uuid'],
             'register_id' => ['required', 'integer'],
             'opening_stock_id' => ['required', 'integer'],
-            'tender_id' => ['required', 'integer'],
+            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+            'settlement_type' => ['required', 'in:tender,credit'],
+            'delivery_address_id' => ['nullable', 'integer', 'exists:party_addresses,id'],
+            'tender_id' => ['required_if:settlement_type,tender', 'nullable', 'integer'],
             'quantity' => ['required', 'integer', 'between:1,1000000'],
             'unit_price_minor' => ['sometimes', 'required', 'integer', 'between:1,1000000000'],
             'override_price' => ['sometimes', 'boolean'],

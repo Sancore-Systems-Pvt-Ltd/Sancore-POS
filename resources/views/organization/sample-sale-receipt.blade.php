@@ -29,7 +29,8 @@
                 <dt>Unit price</dt><dd>{{ $sale->unit_price_minor }} minor units</dd>
                 <dt>Total</dt><dd>{{ $sale->total_minor }} {{ $sale->currency }} minor units</dd>
             @endif
-            <dt>Payment</dt><dd>{{ $payment?->amount_minor ?? 'Missing' }} {{ $payment?->tender_name }}</dd>
+            <dt>Settlement</dt><dd>{{ $sale->settlement_type === 'credit' ? 'Customer credit' : (($payment?->amount_minor ?? 'Missing').' '.($payment?->tender_name ?? '')) }}</dd>
+            @if($sale->settlement_type === 'credit')<dt>Due date</dt><dd>{{ $sale->due_date }}</dd>@endif
             @if ($payment)
                 @php
                     $received = $payment->tendered_minor ?? $payment->amount_minor;
@@ -38,7 +39,7 @@
                 <dt>Change due</dt><dd>{{ $received - $payment->amount_minor }} minor units</dd>
             @endif
             <dt>Stock movement</dt><dd>{{ $movement?->quantity_delta ?? 'Missing' }} units</dd>
-            <dt>Reconciliation</dt><dd>{{ $reconciled ? 'Verified' : 'Mismatch' }}</dd>
+            <dt>Reconciliation</dt><dd>{{ $sale->settlement_type === 'credit' ? 'Posted to receivables' : ($reconciled ? 'Verified' : 'Mismatch') }}</dd>
         </dl>
     </article>
 @endsection

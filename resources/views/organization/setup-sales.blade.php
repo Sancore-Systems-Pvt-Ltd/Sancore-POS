@@ -100,13 +100,25 @@
                     @csrf
                     <input type="hidden" name="form" value="sale">
                     <input type="hidden" name="request_id" value="{{ old('request_id', $requestId) }}">
+                    <x-setup-field label="Customer" description="Optional for immediate payment; required for credit or delivery." help-id="sale-customer-help">
+                        <select id="sale-customer" name="customer_id" aria-describedby="sale-customer-help" class="{{ $fieldClass }}">
+                            <option value="">Walk-in customer</option>
+                            @foreach($customers as $customer)<option value="{{ $customer->id }}" @selected(old('customer_id') == $customer->id)>{{ $customer->display_name }} ({{ $customer->account_number }})</option>@endforeach
+                        </select>
+                    </x-setup-field>
+                    <x-setup-field label="Settlement" description="Choose immediate payment or an authorized customer credit sale." help-id="sale-settlement-help">
+                        <select id="sale-settlement" name="settlement_type" aria-describedby="sale-settlement-help" class="{{ $fieldClass }}">
+                            <option value="tender">Pay now</option>
+                            @if($canPostCredit)<option value="credit" @selected(old('settlement_type') === 'credit')>Customer credit</option>@endif
+                        </select>
+                    </x-setup-field>
                     @foreach ([
                         'register_id' => ['Register', 'Choose the register for this sale.', $registers],
                         'opening_stock_id' => ['Item', 'Choose a posted opening stock item from the same location as the register.', $stock],
                         'tender_id' => ['Payment method', 'Choose how the sample payment was received.', $tenders],
                     ] as $name => [$label, $description, $options])
                         <x-setup-field :label="$label" :description="$description" :help-id="'sale-' . $name . '-help'">
-                            <select id="sale-{{ $name }}" name="{{ $name }}" required aria-describedby="sale-{{ $name }}-help" class="{{ $fieldClass }}">
+                            <select id="sale-{{ $name }}" name="{{ $name }}" @if($name !== 'tender_id') required @endif aria-describedby="sale-{{ $name }}-help" class="{{ $fieldClass }}">
                                 <option value="">Choose {{ strtolower($label) }}</option>
                                 @foreach ($options as $option)
                                     <option value="{{ $option->id }}" @selected(old($name) == $option->id)
@@ -120,6 +132,12 @@
                             </select>
                         </x-setup-field>
                     @endforeach
+                    <x-setup-field label="Delivery address" description="Optional. A delivery must use the selected customer's active shipping address." help-id="sale-delivery-help">
+                        <select id="sale-delivery" name="delivery_address_id" aria-describedby="sale-delivery-help" class="{{ $fieldClass }}">
+                            <option value="">No delivery</option>
+                            @foreach($shippingAddresses as $address)<option value="{{ $address->id }}" data-customer-id="{{ $address->customer_id }}">{{ $address->line_1 }} {{ $address->city }}</option>@endforeach
+                        </select>
+                    </x-setup-field>
                     @foreach ($saleFields as $name => [$label, $description])
                         <x-setup-field :label="$label" :description="$description" :help-id="'sale-' . $name . '-help'">
                             <input id="sale-{{ $name }}" type="number" name="{{ $name }}" required min="1" step="1"
