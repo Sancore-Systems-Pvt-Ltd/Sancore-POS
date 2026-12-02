@@ -14,6 +14,7 @@ use App\Http\Controllers\Catalogue\ReferenceDataController;
 use App\Http\Controllers\Catalogue\VariantController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
+use App\Http\Controllers\Parties\PartyController;
 use App\Http\Controllers\Pricing\PricingController;
 use App\Organization\Http\ReceiptPrintCheckController;
 use App\Organization\Http\SetupController;
@@ -216,4 +217,32 @@ Route::prefix('pricing')->name('pricing.')
             ->middleware('permission:pricing.charges.manage')->name('charges.store');
         Route::patch('/charges/{charge}', [PricingController::class, 'updateCharge'])
             ->middleware('permission:pricing.charges.manage')->whereNumber('charge')->name('charges.update');
+    });
+
+Route::prefix('parties')->name('parties.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [PartyController::class, 'index'])
+            ->middleware('permission:parties.view')->name('index');
+        Route::post('/', [PartyController::class, 'store'])
+            ->middleware('permission:parties.customers.manage')->name('store');
+        Route::patch('/{party}/status', [PartyController::class, 'status'])
+            ->middleware('permission:parties.customers.manage')->whereNumber('party')->name('status');
+        Route::post('/{party}/customers', [PartyController::class, 'customer'])
+            ->middleware('permission:parties.customers.manage')->whereNumber('party')->name('customers.store');
+        Route::post('/{party}/suppliers', [PartyController::class, 'supplier'])
+            ->middleware('permission:parties.suppliers.manage')->whereNumber('party')->name('suppliers.store');
+        Route::post('/{party}/contacts', [PartyController::class, 'contact'])
+            ->middleware('permission:parties.customers.manage')->whereNumber('party')->name('contacts.store');
+        Route::post('/{party}/addresses', [PartyController::class, 'address'])
+            ->middleware('permission:parties.customers.manage')->whereNumber('party')->name('addresses.store');
+        Route::post('/customers/{customer}/credit-policies', [PartyController::class, 'creditPolicy'])
+            ->middleware('permission:parties.credit.manage')->whereNumber('customer')->name('credit-policies.store');
+        Route::post('/customers/{customer}/price-lists', [PartyController::class, 'assignPriceList'])
+            ->middleware(['permission:parties.customers.manage', 'permission:pricing.price_lists.manage'])
+            ->whereNumber('customer')->name('price-lists.store');
+        Route::get('/customers/{customer}/statement', [PartyController::class, 'receivableStatement'])
+            ->middleware('permission:parties.statements.view')->whereNumber('customer')->name('customers.statement');
+        Route::get('/suppliers/{supplier}/statement', [PartyController::class, 'payableStatement'])
+            ->middleware('permission:parties.statements.view')->whereNumber('supplier')->name('suppliers.statement');
     });

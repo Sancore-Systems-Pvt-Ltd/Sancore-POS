@@ -71,4 +71,12 @@ enum PermissionCode: string
     case PricingChargesManage = 'pricing.charges.manage';
     case PricingTaxExemptionsApply = 'pricing.tax_exemptions.apply';
     case ChargesApply = 'charges.apply';
+
+    case PartiesView = 'parties.view';
+    case PartiesCustomersManage = 'parties.customers.manage';
+    case PartiesSuppliersManage = 'parties.suppliers.manage';
+    case PartiesDuplicatesReview = 'parties.duplicates.review';
+    case PartiesCreditView = 'parties.credit.view';
+    case PartiesCreditManage = 'parties.credit.manage';
+    case PartiesStatementsView = 'parties.statements.view';
 }

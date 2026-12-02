@@ -51,6 +51,7 @@ final class PricingController extends Controller
     {
         $data = $request->validate([
             'effective_date' => ['sometimes', 'date_format:Y-m-d'],
+            'customer_id' => ['sometimes', 'nullable', 'integer', 'exists:customers,id'],
             'lines' => ['required', 'array', 'between:1,100'],
             'lines.*.line_key' => ['sometimes', 'string', 'max:64', 'distinct'],
             'lines.*.item_variant_id' => ['required', 'integer', 'exists:item_variants,id'],
@@ -76,6 +77,15 @@ final class PricingController extends Controller
             if (($line['line_discount']['method'] ?? null) === 'percentage') {
                 $line['line_discount']['percentage'] = (string) $line['line_discount']['percentage'];
             }
+        }
+        unset($line);
+        $customerPriceLists = empty($data['customer_id']) ? [] : DB::table('customer_price_list_assignments')
+            ->where('customer_id', $data['customer_id'])->where('active', true)
+            ->where('effective_from', '<=', $data['effective_date'] ?? now()->toDateString())
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $data['effective_date'] ?? now()->toDateString()))
+            ->pluck('price_list_id')->map(fn ($id): int => (int) $id)->all();
+        foreach ($data['lines'] as &$line) {
+            $line['eligible_price_list_ids'] = $customerPriceLists;
         }
         unset($line);
         if (($data['document_discount']['method'] ?? null) === 'percentage') {

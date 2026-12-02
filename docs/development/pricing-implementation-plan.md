@@ -13,7 +13,7 @@ The pinned PRC diagrams define `PriceList`, `PriceEntry`, `TaxRate`, invoice lin
 - Catalogue owns item and variant identity. Pricing references `item_variants.id`.
 - Pricing owns sale-price resolution and tax configuration. Catalogue's original sale-price columns remain compatibility fields, not the posting authority.
 - Sales/POS owns document posting. The setup-sale acceptance flow calls Pricing and references an immutable `pricing_calculations` snapshot.
-- Parties is not implemented. Trusted callers may supply eligible customer-list IDs to `PriceResolver`; browser requests cannot assign themselves a customer list.
+- Parties owns verified, effective-dated customer price-list assignments. Quotes and sale posting derive eligible list IDs on the server from the selected active customer.
 - Returns can consume stored line allocations and tax facts without recalculating them from current configuration.
 
 ## Calculation contract
@@ -47,7 +47,7 @@ Effective periods are inclusive and cannot overlap for the same list/variant or 
 
 - Pricing routes use the existing authenticated, active, tracked-session middleware.
 - Management, overrides, discounts, charges and exemptions have separate permissions.
-- Customer-list eligibility is an internal service input until Parties supplies verified assignments.
+- Customer-list eligibility is derived from effective assignments maintained in Parties; browser-supplied eligibility IDs are ignored.
 - The posting action ignores browser totals, recalculates under the posting transaction and persists only the server result.
 - Configuration records are deactivated/versioned; posted calculation rows are never updated.
 
