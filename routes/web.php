@@ -16,6 +16,7 @@ use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
 use App\Http\Controllers\Parties\PartyController;
 use App\Http\Controllers\Pricing\PricingController;
+use App\Http\Controllers\Purchasing\PurchasingController;
 use App\Organization\Http\ReceiptPrintCheckController;
 use App\Organization\Http\SetupController;
 use App\Organization\Http\SetupPostingController;
@@ -25,7 +26,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
-});
+})->name('home');
 
 Route::get('/login', [SetupSessionController::class, 'create'])->name('login');
 Route::post('/login', [SetupSessionController::class, 'store'])
@@ -245,4 +246,20 @@ Route::prefix('parties')->name('parties.')
             ->middleware('permission:parties.statements.view')->whereNumber('customer')->name('customers.statement');
         Route::get('/suppliers/{supplier}/statement', [PartyController::class, 'payableStatement'])
             ->middleware('permission:parties.statements.view')->whereNumber('supplier')->name('suppliers.statement');
+    });
+
+Route::prefix('purchasing')->name('purchasing.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [PurchasingController::class, 'index'])->middleware('permission:purchasing.view')->name('index');
+        Route::post('/orders', [PurchasingController::class, 'storeOrder'])->middleware('permission:purchasing.orders.create')->name('orders.store');
+        Route::patch('/orders/{order}', [PurchasingController::class, 'updateOrder'])->middleware('permission:purchasing.orders.update')->whereNumber('order')->name('orders.update');
+        Route::post('/orders/{order}/issue', [PurchasingController::class, 'issueOrder'])->middleware('permission:purchasing.orders.issue')->whereNumber('order')->name('orders.issue');
+        Route::post('/orders/{order}/cancel', [PurchasingController::class, 'cancelOrder'])->middleware('permission:purchasing.orders.cancel')->whereNumber('order')->name('orders.cancel');
+        Route::post('/orders/{order}/attachments', [PurchasingController::class, 'storeAttachment'])->middleware('permission:purchasing.attachments.manage')->whereNumber('order')->name('orders.attachments.store');
+        Route::get('/attachments/{attachment}', [PurchasingController::class, 'downloadAttachment'])->middleware('permission:purchasing.view')->whereNumber('attachment')->name('attachments.download');
+        Route::post('/receipts', [PurchasingController::class, 'storeReceipt'])->middleware('permission:purchasing.receipts.create')->name('receipts.store');
+        Route::post('/receipt-lines/{line}/approve-overage', [PurchasingController::class, 'approveOverage'])->middleware('permission:purchasing.receipts.overage.approve')->whereNumber('line')->name('receipts.overage.approve');
+        Route::post('/receipts/{receipt}/post', [PurchasingController::class, 'postReceipt'])->middleware('permission:purchasing.receipts.post')->whereNumber('receipt')->name('receipts.post');
+        Route::post('/receipts/{receipt}/reverse', [PurchasingController::class, 'reverseReceipt'])->middleware('permission:purchasing.receipts.reverse')->whereNumber('receipt')->name('receipts.reverse');
     });
