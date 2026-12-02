@@ -3,10 +3,10 @@
 namespace App\Providers;
 
 use App\Domain\Catalogue\Contracts\StockAvailability;
-use App\Domain\Catalogue\Services\OpeningStockAvailability;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Enums\RoleCode;
 use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Inventory\Services\MovementStockAvailability;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -19,7 +19,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(StockAvailability::class, OpeningStockAvailability::class);
+        $this->app->bind(StockAvailability::class, MovementStockAvailability::class);
     }
 
     /**

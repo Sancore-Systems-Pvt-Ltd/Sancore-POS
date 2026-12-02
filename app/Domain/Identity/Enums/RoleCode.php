@@ -10,5 +10,6 @@ enum RoleCode: string
     case Auditor = 'auditor';
     case InventoryOfficer = 'inventory_officer';
     case AccountsOfficer = 'accounts_officer';
+    case PurchasingOfficer = 'purchasing_officer';
     case ProtectedDataExporter = 'protected_data_exporter';
 }
