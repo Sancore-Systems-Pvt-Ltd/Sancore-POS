@@ -20,6 +20,9 @@ const payment = saleForm?.querySelector<HTMLInputElement>('[name="amount_minor"]
 const editPayment = saleForm?.querySelector<HTMLInputElement>('[data-edit-payment]');
 const saleTotal = saleForm?.querySelector<HTMLOutputElement>('[data-sale-total]');
 const changeDue = saleForm?.querySelector<HTMLOutputElement>('[data-sale-change]');
+const customer = saleForm?.querySelector<HTMLSelectElement>('[name="customer_id"]');
+const settlement = saleForm?.querySelector<HTMLSelectElement>('[name="settlement_type"]');
+const delivery = saleForm?.querySelector<HTMLSelectElement>('[name="delivery_address_id"]');
 
 if (saleForm && quantity && item && unitPrice && tender && payment && editPayment && saleTotal && changeDue) {
     const previewSubtotal = saleForm.querySelector<HTMLElement>('[data-preview-subtotal]');
@@ -33,15 +36,18 @@ if (saleForm && quantity && item && unitPrice && tender && payment && editPaymen
 
     const updatePayment = () => {
         const total = quotedTotal;
-        const canEditPayment = total !== null && tender.selectedOptions[0]?.dataset.tenderType === 'cash';
+        const isCredit = settlement?.value === 'credit';
+        tender.disabled = isCredit;
+        tender.required = !isCredit;
+        const canEditPayment = !isCredit && total !== null && tender.selectedOptions[0]?.dataset.tenderType === 'cash';
         if (!canEditPayment) editPayment.checked = false;
         const editing = canEditPayment && editPayment.checked;
         editPayment.disabled = !canEditPayment;
-        payment.disabled = total === null;
+        payment.disabled = isCredit || total === null;
         payment.readOnly = !editing;
         payment.required = editing;
         payment.min = String(total ?? 1);
-        if (!editing) payment.value = total === null ? '' : String(total);
+        if (!editing) payment.value = isCredit || total === null ? '' : String(total);
         saleTotal.value = total === null ? '—' : String(total);
         changeDue.value = total !== null && payment.validity.valid
             ? String(payment.valueAsNumber - total)
@@ -93,6 +99,7 @@ if (saleForm && quantity && item && unitPrice && tender && payment && editPaymen
 
         try {
             const response = await axios.post('/pricing/quote', {
+                customer_id: customer?.value || null,
                 lines: [line],
                 document_discount: discount('document'),
                 document_charges: Array.from(saleForm.querySelectorAll<HTMLInputElement>('[name="document_charges[]"]:checked'))
@@ -128,6 +135,16 @@ if (saleForm && quantity && item && unitPrice && tender && payment && editPaymen
     quantity.addEventListener('input', scheduleQuote);
     unitPrice.addEventListener('input', scheduleQuote);
     tender.addEventListener('change', updatePayment);
+    settlement?.addEventListener('change', updatePayment);
+    customer?.addEventListener('change', () => {
+        if (delivery) {
+            for (const option of Array.from(delivery.options)) {
+                option.hidden = Boolean(option.value) && option.dataset.customerId !== customer.value;
+            }
+            if (delivery.selectedOptions[0]?.hidden) delivery.value = '';
+        }
+        scheduleQuote();
+    });
     editPayment.addEventListener('change', updatePayment);
     payment.addEventListener('input', updatePayment);
     item.addEventListener('change', () => {
@@ -156,4 +173,6 @@ if (saleForm && quantity && item && unitPrice && tender && payment && editPaymen
         control.addEventListener('change', scheduleQuote);
     }
     loadPrice();
+    customer?.dispatchEvent(new Event('change'));
+    updatePayment();
 }

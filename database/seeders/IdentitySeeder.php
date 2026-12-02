@@ -50,6 +50,10 @@ class IdentitySeeder extends Seeder
                 'name' => 'Inventory Officer',
                 'description' => 'Maintains catalogue identities and inventory defaults.',
             ],
+            RoleCode::AccountsOfficer->value => [
+                'name' => 'Accounts Officer',
+                'description' => 'Maintains customer, supplier, credit, and statement records.',
+            ],
             RoleCode::ProtectedDataExporter->value => [
                 'name' => 'Protected Data Exporter',
                 'description' => 'Separate authorization for protected exports.',
@@ -95,6 +99,11 @@ class IdentitySeeder extends Seeder
             PermissionCode::ReceiptsPrint->value,
             PermissionCode::ApprovalsRequest->value,
             PermissionCode::PricingView->value,
+            PermissionCode::PartiesView->value,
+            PermissionCode::PartiesCustomersManage->value,
+            PermissionCode::PartiesSuppliersManage->value,
+            PermissionCode::PartiesCreditView->value,
+            PermissionCode::PartiesStatementsView->value,
         ]);
 
         $this->syncRole(RoleCode::Cashier, [
@@ -103,6 +112,8 @@ class IdentitySeeder extends Seeder
             PermissionCode::ReceiptsPrint->value,
             PermissionCode::ApprovalsRequest->value,
             PermissionCode::PricingView->value,
+            PermissionCode::PartiesView->value,
+            PermissionCode::PartiesStatementsView->value,
         ]);
 
         $this->syncRole(RoleCode::Auditor, [
@@ -112,6 +123,9 @@ class IdentitySeeder extends Seeder
             PermissionCode::SetupSalesView->value,
             PermissionCode::ReportsView->value,
             PermissionCode::PricingView->value,
+            PermissionCode::PartiesView->value,
+            PermissionCode::PartiesCreditView->value,
+            PermissionCode::PartiesStatementsView->value,
         ]);
 
         $this->syncRole(RoleCode::InventoryOfficer, [
@@ -122,6 +136,17 @@ class IdentitySeeder extends Seeder
             PermissionCode::CatalogueCategoriesManage->value,
             PermissionCode::CatalogueReferenceDataManage->value,
             PermissionCode::CataloguePurchasePricesView->value,
+        ]);
+
+        $this->syncRole(RoleCode::AccountsOfficer, [
+            PermissionCode::PartiesView->value,
+            PermissionCode::PartiesCustomersManage->value,
+            PermissionCode::PartiesSuppliersManage->value,
+            PermissionCode::PartiesDuplicatesReview->value,
+            PermissionCode::PartiesCreditView->value,
+            PermissionCode::PartiesCreditManage->value,
+            PermissionCode::PartiesStatementsView->value,
+            PermissionCode::PricingView->value,
         ]);
 
         $this->syncRole(RoleCode::ProtectedDataExporter, [
