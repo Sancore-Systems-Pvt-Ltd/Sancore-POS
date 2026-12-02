@@ -14,6 +14,7 @@ use App\Http\Controllers\Catalogue\ReferenceDataController;
 use App\Http\Controllers\Catalogue\VariantController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
+use App\Http\Controllers\Pricing\PricingController;
 use App\Organization\Http\ReceiptPrintCheckController;
 use App\Organization\Http\SetupController;
 use App\Organization\Http\SetupPostingController;
@@ -182,4 +183,37 @@ Route::prefix('catalogue')->name('catalogue.')
             ->middleware('permission:catalogue.view')->name('settings.show');
         Route::patch('/settings', [CatalogueSettingsController::class, 'update'])
             ->middleware('permission:catalogue.settings.manage')->name('settings.update');
+    });
+
+Route::prefix('pricing')->name('pricing.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [PricingController::class, 'index'])
+            ->middleware('permission:pricing.view')->name('index');
+        Route::post('/quote', [PricingController::class, 'quote'])
+            ->middleware('permission:pricing.view')->name('quote');
+        Route::post('/price-lists', [PricingController::class, 'storeList'])
+            ->middleware('permission:pricing.price_lists.manage')->name('price-lists.store');
+        Route::patch('/price-lists/{priceList}', [PricingController::class, 'updateList'])
+            ->middleware('permission:pricing.price_lists.manage')->whereNumber('priceList')->name('price-lists.update');
+        Route::post('/entries', [PricingController::class, 'storeEntry'])
+            ->middleware('permission:pricing.price_lists.manage')->name('entries.store');
+        Route::patch('/entries/{priceEntry}', [PricingController::class, 'updateEntry'])
+            ->middleware('permission:pricing.price_lists.manage')->whereNumber('priceEntry')->name('entries.update');
+        Route::post('/tax-profiles', [PricingController::class, 'storeTaxProfile'])
+            ->middleware('permission:pricing.taxes.manage')->name('tax-profiles.store');
+        Route::patch('/tax-profiles/{taxProfile}', [PricingController::class, 'updateTaxProfile'])
+            ->middleware('permission:pricing.taxes.manage')->whereNumber('taxProfile')->name('tax-profiles.update');
+        Route::post('/tax-profiles/{taxProfile}/rates', [PricingController::class, 'storeTaxRate'])
+            ->middleware('permission:pricing.taxes.manage')->whereNumber('taxProfile')->name('tax-rates.store');
+        Route::patch('/tax-rates/{taxRate}', [PricingController::class, 'updateTaxRate'])
+            ->middleware('permission:pricing.taxes.manage')->whereNumber('taxRate')->name('tax-rates.update');
+        Route::post('/tax-exemptions', [PricingController::class, 'storeExemption'])
+            ->middleware('permission:pricing.taxes.manage')->name('tax-exemptions.store');
+        Route::patch('/tax-exemptions/{taxExemption}', [PricingController::class, 'updateExemption'])
+            ->middleware('permission:pricing.taxes.manage')->whereNumber('taxExemption')->name('tax-exemptions.update');
+        Route::post('/charges', [PricingController::class, 'storeCharge'])
+            ->middleware('permission:pricing.charges.manage')->name('charges.store');
+        Route::patch('/charges/{charge}', [PricingController::class, 'updateCharge'])
+            ->middleware('permission:pricing.charges.manage')->whereNumber('charge')->name('charges.update');
     });

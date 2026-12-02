@@ -4,6 +4,7 @@ namespace App\Organization\Http;
 
 use App\Domain\Identity\Enums\RoleCode;
 use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Pricing\Services\PricingAudit;
 use App\Models\User;
 use App\Organization\ReceiptPrintConfiguration;
 use App\Organization\SetupAudit;
@@ -83,7 +84,7 @@ class SetupController
         ]);
     }
 
-    public function saveSettings(SetupRequest $request): RedirectResponse
+    public function saveSettings(SetupRequest $request, PricingAudit $pricingAudit): RedirectResponse
     {
         $data = Arr::except($request->validated(), 'logo');
         $newLogo = null;
@@ -99,7 +100,7 @@ class SetupController
         }
 
         try {
-            $previousLogo = DB::transaction(function () use ($data, $request) {
+            $previousLogo = DB::transaction(function () use ($data, $request, $pricingAudit) {
                 $settings = DB::table('business_settings')->where('id', 1);
                 $current = (clone $settings)->lockForUpdate()->first();
 
@@ -107,6 +108,13 @@ class SetupController
                     || $current->inventory_start_date !== $data['inventory_start_date'])
                     && DB::table('opening_stock')->exists()) {
                     throw new BusinessRuleException('Posted stock protects the currency and inventory start date. A controlled migration is required to change them.');
+                }
+
+                if ($current->currency !== $data['currency']) {
+                    $defaultListId = DB::table('pricing_settings')->where('id', 1)->value('default_price_list_id');
+                    DB::table('price_lists')->where('id', $defaultListId)->update([
+                        'currency' => $data['currency'], 'updated_at' => now(),
+                    ]);
                 }
 
                 $settings->update($data + ['updated_at' => now()]);
@@ -117,6 +125,17 @@ class SetupController
                     'previous_inventory_start_date' => $current->inventory_start_date,
                     'inventory_start_date' => $data['inventory_start_date'],
                 ]);
+                $pricingDefaults = ['tax_basis', 'max_discount_percent', 'rounding_increment_minor'];
+                $changedDefaults = array_values(array_filter(
+                    $pricingDefaults,
+                    fn (string $field): bool => (string) $current->{$field} !== (string) $data[$field],
+                ));
+                if ($changedDefaults !== []) {
+                    $pricingAudit->record($request->user()->id, 'pricing_defaults_updated', 'business_settings', 1, [
+                        'before' => Arr::only((array) $current, $changedDefaults),
+                        'after' => Arr::only($data, $changedDefaults),
+                    ]);
+                }
 
                 return $current->logo_path;
             }, 3);
