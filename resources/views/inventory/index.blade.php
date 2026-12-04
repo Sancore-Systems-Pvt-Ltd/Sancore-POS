@@ -1,5 +1,20 @@
 @extends('layouts.app')
-@section('title', 'Inventory control')
+@section('title', 'Inventory | SanCore POS')
 @section('content')
-<div class="mx-auto max-w-7xl p-8"><h1 class="text-3xl font-black">Stock ledger, serials and counts</h1><p class="mt-2 text-slate-600">{{ $location?->name ?? 'No active location' }} — on hand, reserved and available are shown separately.</p><div class="mt-8 overflow-x-auto rounded-2xl bg-white p-6 shadow-sm"><table class="w-full text-left text-sm"><thead><tr><th class="pb-3">SKU</th><th>Item</th><th>On hand</th><th>Reserved</th><th>Available</th></tr></thead><tbody>@foreach($balances as $row)<tr class="border-t"><td class="py-3 font-semibold">{{ $row->sku }}</td><td>{{ $row->name }}</td><td>{{ $row->on_hand }}</td><td>{{ $row->reserved }}</td><td>{{ $row->available }}</td></tr>@endforeach</tbody></table></div></div>
+<div class="app-page space-y-6">
+    <header class="app-page-header"><div><p class="app-eyebrow">Stock & supply</p><h1 class="app-page-title">Inventory control</h1><p class="app-page-description">On-hand, committed and available stock are kept separate for {{ $location?->name ?? 'your active location' }}.</p></div>@can('catalogue.view')<a href="{{ route('catalogue.index') }}" class="app-button-secondary">Open catalogue</a>@endcan</header>
+    <div class="grid gap-4 sm:grid-cols-3">
+        <article class="metric-card"><p class="metric-label">Active SKUs</p><p class="metric-value">{{ $balances->count() }}</p><p class="metric-note">Visible at this location</p></article>
+        <article class="metric-card"><p class="metric-label">Units on hand</p><p class="metric-value">{{ number_format($balances->sum(fn ($row) => (float) $row->on_hand), 2) }}</p><p class="metric-note">Physical sellable stock</p></article>
+        <article class="metric-card"><p class="metric-label">Units reserved</p><p class="metric-value">{{ number_format($balances->sum(fn ($row) => (float) $row->reserved), 2) }}</p><p class="metric-note">Committed to sales orders</p></article>
+    </div>
+    <section class="app-panel">
+        <div class="app-panel-header"><div><h2 class="app-section-title">Stock position</h2><p class="app-help">{{ $location?->name ?? 'No active location configured' }}</p></div><span class="app-badge">{{ $balances->count() }} SKUs</span></div>
+        <div class="app-table-wrap"><table class="app-table"><thead><tr><th>SKU</th><th>Item</th><th class="text-right">On hand</th><th class="text-right">Reserved</th><th class="text-right">Available</th></tr></thead><tbody>
+            @forelse($balances as $row)
+                <tr><td class="font-bold text-slate-950">{{ $row->sku }}</td><td>{{ $row->name }}</td><td class="text-right">{{ $row->on_hand }}</td><td class="text-right">{{ $row->reserved }}</td><td class="text-right font-bold text-slate-950">{{ $row->available }}</td></tr>
+            @empty<tr><td colspan="5"><div class="app-empty">No active stock items are available for this location.</div></td></tr>@endforelse
+        </tbody></table></div>
+    </section>
+</div>
 @endsection

@@ -3,26 +3,26 @@
 @section('title', 'Identity administration | SanCore POS')
 
 @section('content')
-<div class="mx-auto max-w-6xl space-y-8 px-6 py-10">
-    <header class="flex items-center justify-between">
-        <h1 class="text-3xl font-semibold">Identity administration</h1>
-        <a href="{{ route('organization.show') }}" class="underline">Back to setup</a>
+<div class="app-page max-w-6xl space-y-6">
+    <header class="app-page-header">
+        <div><p class="app-eyebrow">Settings</p><h1 class="app-page-title">Team & access</h1><p class="app-page-description">Manage staff accounts, assigned roles and active sign-in sessions.</p></div>
+        <a href="{{ route('organization.show') }}#staff-assignments" class="app-button-secondary">Location assignments</a>
     </header>
 
     @if ($canCreate)
-        <section class="rounded-xl border bg-white p-6">
-            <h2 class="text-xl font-semibold">Create staff account</h2>
+        <section class="app-panel p-6">
+            <p class="app-eyebrow">New team member</p><h2 class="app-section-title">Create staff account</h2>
             <form method="POST" action="{{ route('identity.users.store') }}" class="mt-4 grid gap-4 md:grid-cols-3">
                 @csrf
-                <input name="name" placeholder="Full name" required class="rounded-md border px-3 py-2">
-                <input type="email" name="email" placeholder="Email" required class="rounded-md border px-3 py-2">
-                <button class="rounded-md bg-gray-900 px-4 py-2 text-white">Create account</button>
+                <input name="name" placeholder="Full name" aria-label="Full name" required class="app-input mt-0">
+                <input type="email" name="email" placeholder="Email address" aria-label="Email address" required class="app-input mt-0">
+                <button class="app-button-primary">Create account</button>
             </form>
         </section>
     @endif
 
-    <section class="rounded-xl border bg-white p-6">
-        <h2 class="text-xl font-semibold">Staff accounts</h2>
+    <section class="app-panel p-6">
+        <p class="app-eyebrow">Directory</p><h2 class="app-section-title">Staff accounts</h2>
         <div class="mt-4 overflow-x-auto">
             <table class="w-full border-collapse text-left">
                 <thead><tr><th class="p-2">Staff</th><th class="p-2">Status</th><th class="p-2">Roles</th><th class="p-2">Actions</th></tr></thead>
@@ -64,8 +64,8 @@
     </section>
 
     @if ($canRevokeSessions)
-        <section class="rounded-xl border bg-white p-6">
-            <h2 class="text-xl font-semibold">Active sessions</h2>
+        <section class="app-panel p-6">
+            <p class="app-eyebrow">Security</p><h2 class="app-section-title">Active sessions</h2>
             <ul class="mt-4 divide-y">
                 @forelse ($sessions as $session)
                     <li class="flex items-center justify-between py-3">
@@ -83,8 +83,8 @@
     @endif
 
     @if ($canViewAudit)
-        <section class="rounded-xl border bg-white p-6">
-            <h2 class="text-xl font-semibold">Identity audit</h2>
+        <section class="app-panel p-6">
+            <p class="app-eyebrow">Audit</p><h2 class="app-section-title">Identity activity</h2>
             <ul class="mt-4 divide-y">
                 @forelse ($auditEvents as $event)
                     <li class="py-2">{{ $event->created_at }} — {{ $event->action }} — user {{ $event->subject_user_id ?? 'n/a' }}</li>

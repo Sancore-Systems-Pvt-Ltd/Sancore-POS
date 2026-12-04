@@ -3,9 +3,9 @@
 @section('title', 'Supplier billing')
 
 @section('content')
-<header class="border-b border-slate-200 bg-white"><div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-5"><div><p class="text-xs font-bold uppercase tracking-widest text-orange-700">Billing</p><h1 class="text-2xl font-bold">Supplier bills, payments and credits</h1><p class="mt-1 text-sm text-slate-600">Match receipts, post payables, allocate settlements and retain linked corrections.</p></div><a class="rounded-lg border border-slate-300 px-4 py-2 text-sm" href="{{ route('purchasing.index') }}">Purchasing</a></div></header>
+<header class="app-page app-page-header pb-0"><div><p class="app-eyebrow">Stock & supply</p><h1 class="app-page-title">Supplier bills, payments and credits</h1><p class="app-page-description">Match receipts, post payables, allocate settlements and retain linked corrections.</p></div><a class="app-button-secondary" href="{{ route('purchasing.index') }}">Purchasing</a></header>
 
-<div class="mx-auto max-w-7xl space-y-6 px-6 py-6">
+<div class="app-page space-y-6 pt-6">
     <div class="grid gap-6 xl:grid-cols-2">
         <section class="overflow-hidden rounded-xl border border-slate-200 bg-white"><div class="p-5"><h2 class="text-lg font-bold">Supplier bills</h2></div><div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-50"><tr><th class="p-3">Bill</th><th>Supplier invoice</th><th>Supplier</th><th>Status</th><th>Controls</th><th>Total</th></tr></thead><tbody>
         @forelse($bills as $bill)<tr class="border-t align-top"><td class="p-3">{{ $bill->number ?: 'Draft #'.$bill->id }}</td><td>{{ $bill->supplier_invoice_number }}</td><td>{{ $bill->supplier_name }}</td><td>{{ str_replace('_', ' ', ucfirst($bill->status)) }}</td><td class="py-3 pr-3">

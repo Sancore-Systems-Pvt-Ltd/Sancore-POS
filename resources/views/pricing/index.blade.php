@@ -4,18 +4,16 @@
 
 @section('content')
 @php
-    $panel = 'rounded-xl border border-stone-200 bg-white p-5';
-    $input = 'mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2';
-    $button = 'rounded-md bg-orange-700 px-4 py-2 font-semibold text-white hover:bg-orange-800';
+    $panel = 'app-panel p-5';
+    $input = 'app-input';
+    $button = 'app-button-primary';
 @endphp
-<div class="min-h-screen bg-stone-100 text-stone-950">
-    <header class="border-b border-stone-200 bg-white">
-        <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-            <div><p class="text-sm font-bold tracking-widest text-orange-800 uppercase">Administration</p><h1 class="text-3xl font-bold">Pricing, taxes and calculations</h1></div>
-            <div class="flex gap-3"><a class="rounded-md border border-stone-300 px-4 py-2 font-semibold" href="{{ route('catalogue.index') }}">Catalogue</a><a class="rounded-md border border-stone-300 px-4 py-2 font-semibold" href="/">Home</a></div>
-        </div>
+<div class="app-page space-y-6">
+    <header class="app-page-header">
+        <div><p class="app-eyebrow">Settings</p><h1 class="app-page-title">Pricing & tax</h1><p class="app-page-description">Control effective prices, tax treatment, permitted charges and deterministic calculation rules.</p></div>
+        <a class="app-button-secondary" href="{{ route('catalogue.index') }}">Open catalogue</a>
     </header>
-    <main class="mx-auto max-w-7xl space-y-6 px-6 py-8">
+    <main class="space-y-6">
         <section class="{{ $panel }}">
             <h2 class="text-xl font-bold">Price lists</h2>
             <div class="mt-4 overflow-x-auto"><table class="w-full text-left"><thead><tr class="border-b"><th class="p-2">Code</th><th>Name</th><th>Type</th><th>Priority</th><th>Effective</th><th>Status</th></tr></thead><tbody>

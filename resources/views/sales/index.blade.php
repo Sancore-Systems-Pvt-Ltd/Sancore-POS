@@ -1,6 +1,29 @@
 @extends('layouts.app')
-@section('title', 'Sales orders and dispatch')
+@section('title', 'Sales orders | SanCore POS')
 @section('content')
-<div class="mx-auto max-w-7xl p-8"><h1 class="text-3xl font-black">Sales orders, invoices and dispatch</h1><p class="mt-2 text-slate-600">Reservations, invoicing and physical fulfillment remain independently traceable.</p>
-@foreach(['Orders' => $orders, 'Invoices' => $invoices, 'Dispatches' => $fulfillments] as $label => $rows)<section class="mt-8 rounded-2xl bg-white p-6 shadow-sm"><h2 class="text-xl font-bold">{{ $label }}</h2><div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><tbody>@forelse($rows as $row)<tr class="border-t"><td class="py-3 font-semibold">{{ $row->number ?? 'Draft #'.$row->id }}</td><td>{{ $row->status }}</td><td class="text-right">{{ $row->created_at }}</td></tr>@empty<tr><td class="py-4 text-slate-500">No records yet.</td></tr>@endforelse</tbody></table></div></section>@endforeach</div>
+<div class="app-page space-y-6">
+    <header class="app-page-header">
+        <div><p class="app-eyebrow">Sales</p><h1 class="app-page-title">Orders & fulfilment</h1><p class="app-page-description">Follow each commitment from reservation through invoicing and physical dispatch.</p></div>
+        @can('pos.view')<a href="{{ route('pos.index') }}" class="app-button-primary">New counter sale</a>@endcan
+    </header>
+
+    <div class="grid gap-4 sm:grid-cols-3">
+        <article class="metric-card"><p class="metric-label">Orders</p><p class="metric-value">{{ $orders->count() }}</p><p class="metric-note">Recent customer commitments</p></article>
+        <article class="metric-card"><p class="metric-label">Invoices</p><p class="metric-value">{{ $invoices->count() }}</p><p class="metric-note">Posted sales documents</p></article>
+        <article class="metric-card"><p class="metric-label">Dispatches</p><p class="metric-value">{{ $fulfillments->count() }}</p><p class="metric-note">Physical stock fulfilments</p></article>
+    </div>
+
+    @foreach(['Orders' => $orders, 'Invoices' => $invoices, 'Dispatches' => $fulfillments] as $label => $rows)
+        <section class="app-panel">
+            <div class="app-panel-header"><div><h2 class="app-section-title">{{ $label }}</h2><p class="app-help">Most recent records first</p></div><span class="app-badge">{{ $rows->count() }} records</span></div>
+            <div class="app-table-wrap">
+                <table class="app-table"><thead><tr><th>Document</th><th>Status</th><th>Created</th></tr></thead><tbody>
+                @forelse($rows as $row)
+                    <tr><td class="font-bold text-slate-950">{{ $row->number ?? 'Draft #'.$row->id }}</td><td><span class="app-badge">{{ str($row->status)->replace('_', ' ') }}</span></td><td>{{ $row->created_at }}</td></tr>
+                @empty<tr><td colspan="3"><div class="app-empty">No {{ strtolower($label) }} yet.</div></td></tr>@endforelse
+                </tbody></table>
+            </div>
+        </section>
+    @endforeach
+</div>
 @endsection

@@ -6,8 +6,8 @@ import type { CatalogueBootstrap, CatalogueItem, ItemType, TrackingMode } from '
 interface AxisDraft { name: string; values: string; }
 interface VariantDraft { key: string; attributes: Record<string, string>; sku: string; barcode: string; }
 
-const inputClass = 'mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 focus:border-orange-700 focus:outline-none';
-const buttonClass = 'rounded-md bg-orange-700 px-4 py-2 font-semibold text-white hover:bg-orange-800 disabled:cursor-not-allowed disabled:opacity-50';
+const inputClass = 'app-input';
+const buttonClass = 'app-button-primary';
 
 function combinations(axes: AxisDraft[]): VariantDraft[] {
     const valid = axes
@@ -62,23 +62,19 @@ export function CatalogueApp({ bootstrap }: { bootstrap: CatalogueBootstrap }) {
         }
     };
 
-    return <div className="min-h-screen bg-stone-100 text-stone-950">
-        <header className="border-b border-stone-200 bg-white">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
-                <div>
-                    <p className="text-sm font-bold tracking-widest text-orange-800 uppercase">Inventory</p>
-                    <h1 className="text-3xl font-bold tracking-tight">Item catalogue</h1>
-                </div>
-                <div className="flex gap-3">
-                    <a className="rounded-md border border-stone-300 px-4 py-2 font-semibold" href="/">Home</a>
-                    {bootstrap.permissions.create && <button className={buttonClass} onClick={() => setShowEditor((shown) => !shown)}>
-                        {showEditor ? 'Close editor' : 'New item'}
-                    </button>}
-                </div>
+    return <div className="app-page space-y-6">
+        <header className="app-page-header">
+            <div>
+                <p className="app-eyebrow">Stock &amp; supply</p>
+                <h1 className="app-page-title">Item catalogue</h1>
+                <p className="app-page-description">Manage sellable identity, variants, barcodes, prices and stock tracking rules.</p>
             </div>
+            {bootstrap.permissions.create && <button className={buttonClass} onClick={() => setShowEditor((shown) => !shown)}>
+                {showEditor ? 'Close editor' : 'New item'}
+            </button>}
         </header>
 
-        <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
+        <main className="space-y-6">
             {(notice || error) && <p role={error ? 'alert' : 'status'} className={`rounded-md border px-4 py-3 ${error ? 'border-red-300 bg-red-50 text-red-900' : 'border-green-300 bg-green-50 text-green-900'}`}>
                 {error || notice}
             </p>}

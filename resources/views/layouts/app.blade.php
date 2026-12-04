@@ -1,107 +1,161 @@
-
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <meta name="csrf-token"
-          content="{{ csrf_token() }}">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'SanCore POS')</title>
     @stack('head')
-
     @viteReactRefresh
-    @vite([
-        'resources/css/app.css',
-        'resources/js/app.tsx'
-    ])
+    @vite(['resources/css/app.css', 'resources/js/app.tsx'])
 </head>
 
-<body class="min-h-screen bg-slate-100 text-slate-900">
-    @php
-        $user = auth()->user();
-        $navigation = [
-            ['label' => 'Overview', 'route' => 'home', 'icon' => '⌂', 'visible' => true],
-            ['label' => 'Setup', 'route' => 'organization.show', 'icon' => '⚙', 'visible' => $user?->can('manage-organization')],
-            ['label' => 'Counter POS', 'route' => 'pos.index', 'icon' => 'POS', 'visible' => $user?->can('pos.view')],
-            ['label' => 'Sales', 'route' => 'sales.index', 'icon' => 'SO', 'visible' => $user?->can('sales.view')],
-            ['label' => 'Customer payments', 'route' => 'payments.index', 'icon' => 'PAY', 'visible' => $user?->can('payments.view')],
-            ['label' => 'Returns', 'route' => 'returns.index', 'icon' => 'RET', 'visible' => $user?->can('returns.view')],
-            ['label' => 'Cash sessions', 'route' => 'sessions.index', 'icon' => 'SES', 'visible' => $user?->can('sessions.view')],
-            ['label' => 'Inventory', 'route' => 'inventory.index', 'icon' => 'INV', 'visible' => $user?->can('inventory.view')],
-            ['label' => 'Valuation', 'route' => 'valuation.index', 'icon' => 'VAL', 'visible' => $user?->can('valuation.view')],
-            ['label' => 'Setup sample sale', 'route' => 'setup-sales.show', 'icon' => 'AT1', 'visible' => $user?->can('sales.setup.view')],
-            ['label' => 'Catalogue', 'route' => 'catalogue.index', 'icon' => '▦', 'visible' => $user?->can('catalogue.view')],
-            ['label' => 'Purchasing', 'route' => 'purchasing.index', 'icon' => '⇄', 'visible' => $user?->can('purchasing.view')],
-            ['label' => 'Supplier billing', 'route' => 'billing.index', 'icon' => '¤', 'visible' => $user?->can('billing.view')],
-            ['label' => 'Pricing', 'route' => 'pricing.index', 'icon' => '◈', 'visible' => $user?->can('pricing.view')],
-            ['label' => 'Customers & suppliers', 'route' => 'parties.index', 'icon' => '◎', 'visible' => $user?->can('parties.view')],
-            ['label' => 'Approvals', 'route' => 'approvals.index', 'icon' => '✓', 'visible' => $user?->can('approvals.request') || $user?->can('approvals.decide')],
-            ['label' => 'Team & access', 'route' => 'identity.index', 'icon' => '♙', 'visible' => $user?->can('identity.users.view')],
-        ];
-    @endphp
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+@php
+    $user = auth()->user();
+    $groups = [
+        ['label' => 'Workspace', 'items' => [
+            ['label' => 'Overview', 'route' => 'home', 'mark' => 'OV', 'visible' => true],
+        ]],
+        ['label' => 'Sales', 'items' => [
+            ['label' => 'Counter POS', 'route' => 'pos.index', 'mark' => 'POS', 'visible' => $user?->can('pos.view')],
+            ['label' => 'Sales orders', 'route' => 'sales.index', 'mark' => 'SO', 'visible' => $user?->can('sales.view')],
+            ['label' => 'Returns', 'route' => 'returns.index', 'mark' => 'RT', 'visible' => $user?->can('returns.view')],
+            ['label' => 'Customer payments', 'route' => 'payments.index', 'mark' => 'PY', 'visible' => $user?->can('payments.view')],
+            ['label' => 'Cash sessions', 'route' => 'sessions.index', 'mark' => 'CS', 'visible' => $user?->can('sessions.view')],
+        ]],
+        ['label' => 'Stock & supply', 'items' => [
+            ['label' => 'Inventory', 'route' => 'inventory.index', 'mark' => 'IN', 'visible' => $user?->can('inventory.view')],
+            ['label' => 'Catalogue', 'route' => 'catalogue.index', 'mark' => 'CA', 'visible' => $user?->can('catalogue.view')],
+            ['label' => 'Purchasing', 'route' => 'purchasing.index', 'mark' => 'PO', 'visible' => $user?->can('purchasing.view')],
+            ['label' => 'Supplier billing', 'route' => 'billing.index', 'mark' => 'BI', 'visible' => $user?->can('billing.view')],
+            ['label' => 'Valuation', 'route' => 'valuation.index', 'mark' => 'VA', 'visible' => $user?->can('valuation.view')],
+        ]],
+        ['label' => 'Relationships', 'items' => [
+            ['label' => 'Customers & suppliers', 'route' => 'parties.index', 'mark' => 'CO', 'visible' => $user?->can('parties.view')],
+            ['label' => 'Approvals', 'route' => 'approvals.index', 'mark' => 'AP', 'visible' => $user?->can('approvals.request') || $user?->can('approvals.decide')],
+        ]],
+    ];
+    $settingsItems = [
+        ['label' => 'Business setup', 'route' => 'organization.show', 'mark' => 'BU', 'visible' => $user?->can('manage-organization')],
+        ['label' => 'Pricing & tax', 'route' => 'pricing.index', 'mark' => 'PR', 'visible' => $user?->can('pricing.view')],
+        ['label' => 'Team & access', 'route' => 'identity.index', 'mark' => 'TM', 'visible' => $user?->can('identity.users.view')],
+        ['label' => 'Setup verification', 'route' => 'setup-sales.show', 'mark' => 'SV', 'visible' => $user?->can('sales.setup.view')],
+    ];
+    $settingsVisible = collect($settingsItems)->contains('visible', true);
+    $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*');
+    $current = collect($groups)->flatMap(fn ($group) => collect($group['items'])->map(fn ($item) => $item + ['group' => $group['label']]))
+        ->concat(collect($settingsItems)->map(fn ($item) => $item + ['group' => 'Settings']))
+        ->first(fn ($item) => request()->routeIs($item['route'].($item['route'] === 'home' ? '' : '*')));
+@endphp
 
-    @if($user)
-        <div class="min-h-screen lg:flex">
-            <aside class="hidden w-72 shrink-0 border-r border-slate-800 bg-slate-950 text-white lg:flex lg:flex-col">
-                <div class="border-b border-slate-800 px-6 py-6">
-                    <a href="{{ route('home') }}" class="flex items-center gap-3">
-                        <span class="grid size-10 place-items-center rounded-xl bg-orange-500 text-lg font-black text-white">S</span>
-                        <span><span class="block text-base font-bold tracking-tight">SanCore POS</span><span class="block text-xs text-slate-400">Operations workspace</span></span>
-                    </a>
-                </div>
-                <nav aria-label="Main navigation" class="flex-1 space-y-1 px-4 py-6">
-                    <p class="px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Workspace</p>
-                    @foreach($navigation as $item)
-                        @if($item['visible'])
-                            <a href="{{ route($item['route']) }}" class="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition {{ request()->routeIs($item['route'].'*') ? 'bg-orange-500 text-white shadow-lg shadow-orange-950/30' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
-                                <span aria-hidden="true" class="grid size-7 place-items-center rounded-lg bg-white/10 text-base">{{ $item['icon'] }}</span>
-                                <span>{{ $item['label'] }}</span>
-                            </a>
-                        @endif
-                    @endforeach
-                </nav>
-                <div class="border-t border-slate-800 p-4">
-                    <div class="mb-3 rounded-xl bg-slate-900 px-3 py-3"><p class="truncate text-sm font-semibold">{{ $user->name }}</p><p class="truncate text-xs text-slate-400">{{ $user->email }}</p></div>
-                    <form method="post" action="{{ route('logout') }}">@csrf<button class="w-full rounded-xl px-3 py-2 text-left text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white">Sign out</button></form>
-                </div>
-            </aside>
-
-            <div class="min-w-0 flex-1">
-                <div class="border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-                    <details class="group">
-                        <summary class="flex cursor-pointer list-none items-center justify-between rounded-xl bg-slate-950 px-4 py-3 text-white"><span class="font-bold">SanCore POS</span><span class="text-sm text-slate-300 group-open:hidden">Menu</span><span class="hidden text-sm text-slate-300 group-open:inline">Close</span></summary>
-                        <nav aria-label="Mobile navigation" class="mt-2 grid gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
-                            @foreach($navigation as $item)
-                                @if($item['visible'])<a href="{{ route($item['route']) }}" class="rounded-lg px-3 py-2 text-sm font-medium {{ request()->routeIs($item['route'].'*') ? 'bg-orange-50 text-orange-800' : 'text-slate-700 hover:bg-slate-50' }}">{{ $item['icon'] }} <span class="ml-2">{{ $item['label'] }}</span></a>@endif
-                            @endforeach
-                            <form method="post" action="{{ route('logout') }}" class="border-t border-slate-100 pt-1">@csrf<button class="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">Sign out</button></form>
-                        </nav>
-                    </details>
-                </div>
-                <main>
-    @else
-        <main>
-    @endif
-        @if (session('status'))
-            <p role="status" class="mx-auto max-w-5xl px-8 pt-4 text-green-800">{{ session('status') }}</p>
-        @endif
-        @if (isset($errors) && $errors->any())
-            <ul role="alert" class="mx-auto max-w-5xl px-8 pt-4 text-red-800">
-                @foreach ($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        @endif
-        @yield('content')
-                </main>
-            @if($user)
+@if($user)
+    <div class="min-h-screen lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <aside class="hidden border-r border-slate-800 bg-slate-950 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+            <div class="border-b border-slate-800/80 px-5 py-5">
+                <a href="{{ route('home') }}" class="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-400">
+                    <span class="grid size-10 place-items-center rounded-xl bg-orange-500 text-lg font-black shadow-lg shadow-orange-950/30">S</span>
+                    <span class="min-w-0"><span class="block truncate text-base font-bold tracking-tight">SanCore POS</span><span class="block truncate text-xs text-slate-400">Retail operations</span></span>
+                </a>
             </div>
-        </div>
-        @endif
 
+            <nav aria-label="Main navigation" class="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+                @foreach($groups as $group)
+                    @if(collect($group['items'])->contains('visible', true))
+                        <div class="mb-5">
+                            <p class="px-3 pb-2 text-[0.6875rem] font-bold uppercase tracking-[0.16em] text-slate-500">{{ $group['label'] }}</p>
+                            <div class="space-y-1">
+                                @foreach($group['items'] as $item)
+                                    @if($item['visible'])
+                                        @php($active = request()->routeIs($item['route'].($item['route'] === 'home' ? '' : '*')))
+                                        <a href="{{ route($item['route']) }}" @class(['app-nav-link', 'app-nav-link-active' => $active]) @if($active) aria-current="page" @endif>
+                                            <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>
+                                        </a>
+                                    @endif
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+                @endforeach
+
+                @if($settingsVisible)
+                    <details class="group/settings border-t border-slate-800 pt-4" @if($settingsActive) open @endif>
+                        <summary class="flex cursor-pointer list-none items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-slate-300 transition hover:bg-slate-900 hover:text-white">
+                            <span class="flex items-center gap-3"><span class="app-nav-mark">ST</span>Settings</span>
+                            <svg class="size-4 transition group-open/settings:rotate-180" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m6 8 4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </summary>
+                        <div class="mt-1 space-y-1 pl-3">
+                            @foreach($settingsItems as $item)
+                                @if($item['visible'])
+                                    @php($active = request()->routeIs($item['route'].'*'))
+                                    <a href="{{ route($item['route']) }}" @class(['app-nav-link', 'app-nav-link-active' => $active]) @if($active) aria-current="page" @endif>
+                                        <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>
+                                    </a>
+                                @endif
+                            @endforeach
+                        </div>
+                    </details>
+                @endif
+            </nav>
+
+            <div class="border-t border-slate-800 p-3">
+                <div class="flex items-center gap-3 rounded-xl bg-slate-900 px-3 py-3">
+                    <span class="grid size-9 shrink-0 place-items-center rounded-full bg-slate-700 text-sm font-black text-white">{{ str($user->name)->substr(0, 1)->upper() }}</span>
+                    <span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold">{{ $user->name }}</span><span class="block truncate text-xs text-slate-400">{{ $user->email }}</span></span>
+                </div>
+                <form method="post" action="{{ route('logout') }}" class="mt-1">@csrf<button class="w-full rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-400 transition hover:bg-slate-900 hover:text-white">Sign out</button></form>
+            </div>
+        </aside>
+
+        <div class="min-w-0">
+            <header class="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur">
+                <div class="flex min-h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+                    <div class="flex min-w-0 items-center gap-3">
+                        <details class="group/mobile relative lg:hidden">
+                            <summary class="grid size-10 cursor-pointer list-none place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm">
+                                <span class="sr-only">Open navigation</span>
+                                <svg class="size-5 group-open/mobile:hidden" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                                <svg class="hidden size-5 group-open/mobile:block" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                            </summary>
+                            <div class="fixed inset-x-3 top-16 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
+                                @foreach($groups as $group)
+                                    @if(collect($group['items'])->contains('visible', true))
+                                        <p class="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-slate-400">{{ $group['label'] }}</p>
+                                        @foreach($group['items'] as $item)
+                                            @if($item['visible'])<a href="{{ route($item['route']) }}" class="mobile-nav-link">{{ $item['label'] }}</a>@endif
+                                        @endforeach
+                                    @endif
+                                @endforeach
+                                @if($settingsVisible)
+                                    <p class="px-3 pb-1 pt-4 text-xs font-bold uppercase tracking-wider text-slate-400">Settings</p>
+                                    @foreach($settingsItems as $item)
+                                        @if($item['visible'])<a href="{{ route($item['route']) }}" class="mobile-nav-link">{{ $item['label'] }}</a>@endif
+                                    @endforeach
+                                @endif
+                            </div>
+                        </details>
+                        <div class="min-w-0"><p class="truncate text-xs font-semibold text-slate-500">{{ $current['group'] ?? 'Workspace' }}</p><p class="truncate text-sm font-bold text-slate-900">{{ $current['label'] ?? 'SanCore POS' }}</p></div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        @can('pos.view')<a href="{{ route('pos.index') }}" class="hidden rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-800 sm:inline-flex">New sale</a>@endcan
+                        <span class="grid size-9 place-items-center rounded-full bg-orange-100 text-sm font-black text-orange-800">{{ str($user->name)->substr(0, 1)->upper() }}</span>
+                    </div>
+                </div>
+            </header>
+
+            <main id="main-content" class="min-h-[calc(100vh-4rem)]">
+                @if(session('status'))<div role="status" class="app-notice app-notice-success"><strong>Done.</strong><span>{{ session('status') }}</span></div>@endif
+                @if(isset($errors) && $errors->any())<div role="alert" class="app-notice app-notice-error"><strong>Please check the form.</strong><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+                @yield('content')
+            </main>
+        </div>
+    </div>
+@else
+    <main>
+        @if(session('status'))<div role="status" class="app-notice app-notice-success"><span>{{ session('status') }}</span></div>@endif
+        @if(isset($errors) && $errors->any())<div role="alert" class="app-notice app-notice-error"><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+        @yield('content')
+    </main>
+@endif
 </body>
 </html>

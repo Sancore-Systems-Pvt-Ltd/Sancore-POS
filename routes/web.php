@@ -13,6 +13,7 @@ use App\Http\Controllers\Catalogue\ItemStatusController;
 use App\Http\Controllers\Catalogue\ProductImageController;
 use App\Http\Controllers\Catalogue\ReferenceDataController;
 use App\Http\Controllers\Catalogue\VariantController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
 use App\Http\Controllers\Inventory\InventoryController;
@@ -32,9 +33,11 @@ use App\Organization\Http\SetupSessionController;
 use App\Organization\Http\StaffAssignmentController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-})->name('home');
+Route::get('/', DashboardController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->name('home');
+
+Route::view('/about', 'welcome')->name('about');
 
 Route::get('/login', [SetupSessionController::class, 'create'])->name('login');
 Route::post('/login', [SetupSessionController::class, 'store'])

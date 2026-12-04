@@ -20,6 +20,7 @@ final class PosController extends Controller
         $registerIds = DB::table('register_staff')->where('user_id', $request->user()->id)->pluck('register_id');
         $registers = DB::table('registers')->whereIn('id', $registerIds)->where('active', true)->orderBy('name')->get();
         $bootstrap = [
+            'currency' => DB::table('business_settings')->where('id', 1)->value('currency') ?: 'LKR',
             'registers' => $registers,
             'sessions' => DB::table('cash_sessions')->where('cashier_id', $request->user()->id)->where('status', 'open')->get(),
             'customers' => DB::table('customers as customer')->join('parties as party', 'party.id', '=', 'customer.party_id')

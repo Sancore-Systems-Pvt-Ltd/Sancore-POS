@@ -3,14 +3,12 @@
 @section('title', 'Customers and suppliers')
 
 @section('content')
-<header class="border-b border-gray-200 bg-white">
-    <div class="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
-        <div><p class="text-xs font-bold uppercase tracking-widest text-primary-dark">Accounts</p><h1 class="text-2xl font-bold">Customers and suppliers</h1></div>
-        <nav class="flex gap-2"><a class="rounded border border-gray-300 px-4 py-2" href="{{ route('pricing.index') }}">Pricing</a><a class="rounded border border-gray-300 px-4 py-2" href="/">Home</a></nav>
-    </div>
+<header class="app-page app-page-header max-w-5xl pb-0">
+    <div><p class="app-eyebrow">Relationships</p><h1 class="app-page-title">Customers & suppliers</h1><p class="app-page-description">Keep contact identity, trading accounts, credit policy and statements connected.</p></div>
+    <a class="app-button-secondary" href="{{ route('pricing.index') }}">Pricing & tax</a>
 </header>
 
-<div class="mx-auto max-w-5xl space-y-5 px-6 py-6">
+<div class="app-page max-w-5xl space-y-5 pt-6">
     <section class="rounded-xl border border-gray-200 bg-white p-5">
         <form class="flex gap-3" method="get"><label class="grow font-medium">Search name, account, supplier code, phone, or email<input class="mt-1 w-full rounded border border-gray-300 px-3 py-2" name="search" value="{{ request('search') }}"></label><button class="self-end rounded bg-primary px-4 py-2 font-semibold text-white">Search</button></form>
     </section>

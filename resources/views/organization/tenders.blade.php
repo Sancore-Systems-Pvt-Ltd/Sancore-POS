@@ -1,6 +1,5 @@
 <section id="tenders" class="{{ $panelClass }}">
-    <h2 class="mb-2 text-xl font-semibold">Payment methods</h2>
-    <p class="mb-4 text-sm text-gray-700">Configure the tender labels you plan to use at checkout.</p>
+    <div class="mb-5"><p class="app-eyebrow">Checkout</p><h2 class="app-section-title">Payment methods</h2><p class="app-help">Configure tender labels, settlement accounts and evidence requirements.</p></div>
     @foreach ($tenders->concat([null]) as $tender)
         @php
             $form = 'tender-' . ($tender?->id ?? 'new');
