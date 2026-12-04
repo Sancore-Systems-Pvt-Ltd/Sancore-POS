@@ -1,0 +1,348 @@
+<?php
+
+namespace App\Domain\Sales\Actions;
+
+use App\Domain\Costing\Services\FifoCosting;
+use App\Domain\Inventory\Services\InventoryLedger;
+use App\Domain\Parties\Services\AccountLedger;
+use App\Domain\Pricing\Services\ExactMath;
+use App\Domain\Pricing\Services\PricingCalculator;
+use App\Domain\Sales\Services\AllocateSalesNumber;
+use App\Models\User;
+use App\Shared\Exceptions\BusinessRuleException;
+use App\Shared\Services\OperationsAudit;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+final class SalesService
+{
+    public function __construct(
+        private readonly InventoryLedger $inventory,
+        private readonly FifoCosting $costing,
+        private readonly PricingCalculator $pricing,
+        private readonly AccountLedger $ledger,
+        private readonly AllocateSalesNumber $numbers,
+        private readonly OperationsAudit $audit,
+    ) {}
+
+    public function createOrder(User $actor, array $data): int
+    {
+        return DB::transaction(function () use ($actor, $data): int {
+            $customer = DB::table('customers')->where('id', $data['customer_id'])->where('active', true)->lockForUpdate()->first();
+            $location = DB::table('locations')->where('id', $data['location_id'])->where('active', true)->lockForUpdate()->first();
+            if ($customer === null || $location === null) {
+                throw new BusinessRuleException('Choose an active customer and location.', 'invalid_sales_order_scope');
+            }
+            $calculation = $this->calculate($data);
+            $id = DB::table('sales_orders')->insertGetId([
+                'location_id' => $location->id, 'customer_id' => $customer->id, 'status' => 'draft',
+                'order_date' => $data['order_date'], 'expected_date' => $data['expected_date'] ?? null,
+                'currency' => $calculation['currency'], 'customer_reference' => $data['customer_reference'] ?? null,
+                'delivery_details' => $data['delivery_details'] ?? null, 'total_minor' => $calculation['payable_minor'],
+                'created_by' => $actor->id, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->insertOrderLines($id, $calculation);
+            $this->audit->record($actor->id, 'SAL', 'sales_order_created', 'sales_order', $id);
+
+            return $id;
+        }, 3);
+    }
+
+    public function confirmOrder(User $actor, int $orderId): array
+    {
+        return DB::transaction(function () use ($actor, $orderId): array {
+            $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
+            if ($order === null || $order->status !== 'draft') {
+                throw new BusinessRuleException('Only a draft sales order can be confirmed.', 'sales_order_not_draft');
+            }
+            $number = ($this->numbers)((int) $order->location_id, 'SO');
+            $reserved = [];
+            foreach (DB::table('sales_order_lines')->where('sales_order_id', $orderId)->orderBy('line_number')->lockForUpdate()->get() as $line) {
+                $requested = ExactMath::parseQuantity((string) $line->ordered_quantity);
+                $quantity = $this->inventory->reserve($actor, (int) $order->location_id, (int) $line->item_variant_id, (int) $line->id, $requested);
+                DB::table('sales_order_lines')->where('id', $line->id)->update([
+                    'reserved_quantity' => ExactMath::formatQuantity($quantity),
+                ]);
+                $reserved[] = ['line_id' => $line->id, 'reserved' => ExactMath::formatQuantity($quantity), 'shortage' => ExactMath::formatQuantity($requested - $quantity)];
+            }
+            DB::table('sales_orders')->where('id', $orderId)->update([
+                'number' => $number, 'status' => 'confirmed', 'confirmed_by' => $actor->id,
+                'confirmed_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->audit->record($actor->id, 'SAL', 'sales_order_confirmed', 'sales_order', $orderId, ['number' => $number, 'reservations' => $reserved]);
+
+            return ['number' => $number, 'reservations' => $reserved];
+        }, 3);
+    }
+
+    public function invoiceOrder(User $actor, int $orderId, array $quantities, string $postingKey): int
+    {
+        return DB::transaction(function () use ($actor, $orderId, $quantities, $postingKey): int {
+            $existing = DB::table('sales_invoices')->where('posting_key', $postingKey)->first();
+            if ($existing !== null) {
+                return (int) $existing->id;
+            }
+            $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
+            if ($order === null || ! in_array($order->status, ['confirmed', 'partially_fulfilled'], true)) {
+                throw new BusinessRuleException('The sales order cannot be invoiced in its current state.', 'sales_order_not_invoiceable');
+            }
+            $lines = DB::table('sales_order_lines')->where('sales_order_id', $orderId)->orderBy('line_number')->lockForUpdate()->get()->keyBy('id');
+            $invoiceLines = [];
+            foreach ($quantities as $requested) {
+                $line = $lines->get((int) $requested['sales_order_line_id']);
+                if ($line === null) {
+                    throw new BusinessRuleException('The invoice line does not belong to this order.', 'invalid_sales_order_line');
+                }
+                $quantity = ExactMath::parseQuantity((string) $requested['quantity']);
+                $ordered = ExactMath::parseQuantity((string) $line->ordered_quantity);
+                $invoiced = ExactMath::parseQuantity((string) $line->invoiced_quantity);
+                $cancelled = ExactMath::parseQuantity((string) $line->cancelled_quantity);
+                if ($quantity < 1 || $invoiced + $quantity > $ordered - $cancelled) {
+                    throw new BusinessRuleException('Invoice quantity exceeds the valid order quantity.', 'invoice_quantity_exceeded');
+                }
+                $snapshot = json_decode((string) $line->pricing_snapshot, true, 512, JSON_THROW_ON_ERROR);
+                $invoiceLines[] = $this->scaledLine($line, $snapshot, $quantity, $ordered);
+            }
+            $invoiceId = $this->insertInvoice($actor, [
+                'posting_key' => $postingKey, 'sales_order_id' => $orderId, 'location_id' => $order->location_id,
+                'customer_id' => $order->customer_id, 'currency' => $order->currency,
+                'invoice_date' => now()->toDateString(), 'lines' => $invoiceLines,
+            ]);
+            foreach ($invoiceLines as $line) {
+                $record = $lines->get($line['sales_order_line_id']);
+                $next = ExactMath::parseQuantity((string) $record->invoiced_quantity) + $line['quantity_scaled'];
+                DB::table('sales_order_lines')->where('id', $record->id)->update(['invoiced_quantity' => ExactMath::formatQuantity($next)]);
+            }
+
+            return $invoiceId;
+        }, 3);
+    }
+
+    public function createDirectInvoice(User $actor, array $data, array $calculation): int
+    {
+        $lines = [];
+        foreach ($calculation['lines'] as $line) {
+            $variant = DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
+                ->where('variant.id', $line['item_variant_id'])->first(['variant.sku', 'item.name']);
+            $lines[] = [
+                'sales_order_line_id' => null, 'item_variant_id' => $line['item_variant_id'],
+                'sku' => $variant->sku, 'description' => $variant->name,
+                'quantity_scaled' => ExactMath::parseQuantity((string) $line['quantity']),
+                'unit_price_minor' => $line['unit_price_minor'], 'base_minor' => $line['base_minor'],
+                'discount_minor' => $line['line_discount_minor'] + $line['document_discount_minor'],
+                'tax_minor' => $line['tax_minor'], 'total_minor' => $line['total_minor'], 'snapshot' => $line,
+            ];
+        }
+
+        return $this->insertInvoice($actor, $data + [
+            'currency' => $calculation['currency'], 'invoice_date' => $data['invoice_date'] ?? now()->toDateString(),
+            'lines' => $lines, 'rounding_minor' => $calculation['rounding_adjustment_minor'],
+        ]);
+    }
+
+    public function dispatch(User $actor, array $data): int
+    {
+        return DB::transaction(function () use ($actor, $data): int {
+            $existing = DB::table('sales_fulfillments')->where('posting_key', $data['posting_key'])->first();
+            if ($existing !== null) {
+                return (int) $existing->id;
+            }
+            $order = empty($data['sales_order_id']) ? null
+                : DB::table('sales_orders')->where('id', $data['sales_order_id'])->lockForUpdate()->first();
+            $invoice = empty($data['sales_invoice_id']) ? null
+                : DB::table('sales_invoices')->where('id', $data['sales_invoice_id'])->lockForUpdate()->first();
+            $locationId = (int) ($data['location_id'] ?? $order?->location_id ?? $invoice?->location_id);
+            $fulfillmentId = DB::table('sales_fulfillments')->insertGetId([
+                'posting_key' => $data['posting_key'], 'number' => ($this->numbers)($locationId, 'DSP'),
+                'sales_order_id' => $order?->id, 'sales_invoice_id' => $invoice?->id, 'location_id' => $locationId,
+                'status' => 'dispatched', 'dispatch_date' => $data['dispatch_date'] ?? now()->toDateString(),
+                'recipient' => $data['recipient'] ?? null, 'carrier_reference' => $data['carrier_reference'] ?? null,
+                'delivery_evidence' => $data['delivery_evidence'] ?? null, 'posted_by' => $actor->id,
+                'posted_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            foreach ($data['lines'] as $submitted) {
+                $orderLine = empty($submitted['sales_order_line_id']) ? null
+                    : DB::table('sales_order_lines')->where('id', $submitted['sales_order_line_id'])->lockForUpdate()->first();
+                $invoiceLine = empty($submitted['sales_invoice_line_id']) ? null
+                    : DB::table('sales_invoice_lines')->where('id', $submitted['sales_invoice_line_id'])->lockForUpdate()->first();
+                $variantId = (int) ($submitted['item_variant_id'] ?? $orderLine?->item_variant_id ?? $invoiceLine?->item_variant_id);
+                $quantity = ExactMath::parseQuantity((string) $submitted['quantity']);
+                if ($quantity < 1 || ($orderLine === null && $invoiceLine === null)) {
+                    throw new BusinessRuleException('Each dispatch line must reference an order or invoice line.', 'invalid_dispatch_line');
+                }
+                if ($orderLine !== null) {
+                    $ordered = ExactMath::parseQuantity((string) $orderLine->ordered_quantity);
+                    $dispatched = ExactMath::parseQuantity((string) $orderLine->dispatched_quantity);
+                    $cancelled = ExactMath::parseQuantity((string) $orderLine->cancelled_quantity);
+                    if ($dispatched + $quantity > $ordered - $cancelled) {
+                        throw new BusinessRuleException('Dispatch quantity exceeds the valid order quantity.', 'dispatch_quantity_exceeded');
+                    }
+                } elseif ($quantity > ExactMath::parseQuantity((string) $invoiceLine->quantity)) {
+                    throw new BusinessRuleException('Dispatch quantity exceeds the invoice quantity.', 'dispatch_quantity_exceeded');
+                }
+                $lineId = DB::table('sales_fulfillment_lines')->insertGetId([
+                    'sales_fulfillment_id' => $fulfillmentId, 'sales_order_line_id' => $orderLine?->id,
+                    'sales_invoice_line_id' => $invoiceLine?->id, 'item_variant_id' => $variantId,
+                    'quantity' => ExactMath::formatQuantity($quantity),
+                    'serial_holding_ids' => empty($submitted['serial_holding_ids']) ? null : json_encode(array_values($submitted['serial_holding_ids']), JSON_THROW_ON_ERROR),
+                ]);
+                $this->inventory->dispatch($actor, $lineId, $locationId, $variantId, $quantity, $submitted['serial_holding_ids'] ?? [], $orderLine?->id);
+                $this->costing->consume($actor, $lineId, $locationId, $variantId, $quantity, $data['dispatch_date'] ?? now()->toDateString());
+                if ($orderLine !== null) {
+                    $next = ExactMath::parseQuantity((string) $orderLine->dispatched_quantity) + $quantity;
+                    DB::table('sales_order_lines')->where('id', $orderLine->id)->update(['dispatched_quantity' => ExactMath::formatQuantity($next)]);
+                }
+            }
+            if ($order !== null) {
+                $this->refreshOrderStatus((int) $order->id);
+            }
+            $this->audit->record($actor->id, 'SAL', 'sales_dispatched', 'sales_fulfillment', $fulfillmentId);
+
+            return $fulfillmentId;
+        }, 3);
+    }
+
+    public function cancelOutstanding(User $actor, int $orderId, string $reason): void
+    {
+        DB::transaction(function () use ($actor, $orderId, $reason): void {
+            $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
+            if ($order === null || ! in_array($order->status, ['confirmed', 'partially_fulfilled'], true)) {
+                throw new BusinessRuleException('This order has no cancellable outstanding quantity.', 'sales_order_not_cancellable');
+            }
+            foreach (DB::table('sales_order_lines')->where('sales_order_id', $orderId)->lockForUpdate()->get() as $line) {
+                $ordered = ExactMath::parseQuantity((string) $line->ordered_quantity);
+                $dispatched = ExactMath::parseQuantity((string) $line->dispatched_quantity);
+                $cancelled = max(0, $ordered - $dispatched);
+                $previous = ExactMath::parseQuantity((string) $line->cancelled_quantity);
+                DB::table('sales_order_lines')->where('id', $line->id)->update(['cancelled_quantity' => ExactMath::formatQuantity($cancelled)]);
+                $this->inventory->releaseReservation((int) $line->id, max(0, $cancelled - $previous));
+            }
+            DB::table('sales_orders')->where('id', $orderId)->update(['status' => 'cancelled', 'updated_at' => now()]);
+            $this->audit->record($actor->id, 'SAL', 'sales_order_cancelled', 'sales_order', $orderId, ['reason' => trim($reason)]);
+        }, 3);
+    }
+
+    public function calculate(array $data): array
+    {
+        $date = $data['effective_date'] ?? $data['order_date'] ?? now()->toDateString();
+        $priceLists = empty($data['customer_id']) ? [] : DB::table('customer_price_list_assignments')
+            ->where('customer_id', $data['customer_id'])->where('active', true)->where('effective_from', '<=', $date)
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $date))
+            ->pluck('price_list_id')->map(fn ($id): int => (int) $id)->all();
+        $lines = $data['lines'];
+        foreach ($lines as &$line) {
+            $line['eligible_price_list_ids'] = $priceLists;
+        }
+        unset($line);
+
+        return $this->pricing->calculate([
+            'currency' => $data['currency'] ?? null, 'effective_date' => $date, 'lines' => $lines,
+            'document_discount' => $data['document_discount'] ?? null,
+            'document_charges' => $data['document_charges'] ?? [],
+            'allow_override' => (bool) ($data['allow_override'] ?? false),
+            'allow_discount' => (bool) ($data['allow_discount'] ?? false),
+            'allow_charge' => (bool) ($data['allow_charge'] ?? false),
+        ]);
+    }
+
+    private function insertOrderLines(int $orderId, array $calculation): void
+    {
+        foreach ($calculation['lines'] as $position => $line) {
+            $variant = DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
+                ->where('variant.id', $line['item_variant_id'])->first(['variant.sku', 'item.name']);
+            DB::table('sales_order_lines')->insert([
+                'sales_order_id' => $orderId, 'line_number' => $position + 1,
+                'item_variant_id' => $line['item_variant_id'], 'description' => $variant->name,
+                'ordered_quantity' => $line['quantity'], 'unit_price_minor' => $line['unit_price_minor'],
+                'line_total_minor' => $line['total_minor'], 'pricing_snapshot' => json_encode($line, JSON_THROW_ON_ERROR),
+            ]);
+        }
+    }
+
+    private function insertInvoice(User $actor, array $data): int
+    {
+        $existing = DB::table('sales_invoices')->where('posting_key', $data['posting_key'])->first();
+        if ($existing !== null) {
+            return (int) $existing->id;
+        }
+        $subtotal = array_sum(array_column($data['lines'], 'base_minor'));
+        $discount = array_sum(array_column($data['lines'], 'discount_minor'));
+        $tax = array_sum(array_column($data['lines'], 'tax_minor'));
+        $rounding = (int) ($data['rounding_minor'] ?? 0);
+        $total = array_sum(array_column($data['lines'], 'total_minor')) + $rounding;
+        $number = ($this->numbers)((int) $data['location_id'], 'INV');
+        $dueDate = $data['due_date'] ?? $this->customerDueDate($data['customer_id'] ?? null, $data['invoice_date']);
+        $id = DB::table('sales_invoices')->insertGetId([
+            'posting_key' => $data['posting_key'], 'number' => $number,
+            'sales_order_id' => $data['sales_order_id'] ?? null, 'location_id' => $data['location_id'],
+            'register_id' => $data['register_id'] ?? null, 'customer_id' => $data['customer_id'] ?? null,
+            'status' => 'posted', 'invoice_date' => $data['invoice_date'], 'due_date' => $dueDate,
+            'currency' => $data['currency'], 'subtotal_minor' => $subtotal, 'discount_minor' => $discount,
+            'tax_minor' => $tax, 'rounding_minor' => $rounding, 'total_minor' => $total,
+            'posted_by' => $actor->id, 'posted_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ($data['lines'] as $position => $line) {
+            DB::table('sales_invoice_lines')->insert([
+                'sales_invoice_id' => $id, 'sales_order_line_id' => $line['sales_order_line_id'] ?? null,
+                'line_number' => $position + 1, 'item_variant_id' => $line['item_variant_id'], 'sku' => $line['sku'],
+                'description' => $line['description'], 'quantity' => ExactMath::formatQuantity($line['quantity_scaled']),
+                'unit_price_minor' => $line['unit_price_minor'], 'base_minor' => $line['base_minor'],
+                'discount_minor' => $line['discount_minor'], 'tax_minor' => $line['tax_minor'],
+                'total_minor' => $line['total_minor'], 'pricing_snapshot' => json_encode($line['snapshot'], JSON_THROW_ON_ERROR),
+            ]);
+        }
+        if (! empty($data['customer_id'])) {
+            $entry = $this->ledger->recordReceivable($actor, (int) $data['customer_id'], [
+                'kind' => 'invoice', 'direction' => 'debit', 'document_number' => $number,
+                'source_type' => 'sales_invoice', 'source_id' => $id, 'effective_date' => $data['invoice_date'],
+                'due_date' => $dueDate, 'currency' => $data['currency'], 'amount_minor' => $total,
+            ]);
+            DB::table('sales_invoices')->where('id', $id)->update(['receivable_entry_id' => $entry]);
+        }
+        $this->audit->record($actor->id, 'SAL', 'sales_invoice_posted', 'sales_invoice', $id, ['number' => $number, 'total_minor' => $total]);
+
+        return $id;
+    }
+
+    private function scaledLine(object $line, array $snapshot, int $quantity, int $ordered): array
+    {
+        $variant = DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
+            ->where('variant.id', $line->item_variant_id)->first(['variant.sku', 'item.name']);
+        $scale = fn (int $amount): int => ExactMath::multiplyDivideHalfUp($amount, $quantity, $ordered);
+        $base = $scale((int) $snapshot['base_minor']);
+        $discount = $scale((int) $snapshot['line_discount_minor'] + (int) $snapshot['document_discount_minor']);
+        $tax = $scale((int) $snapshot['tax_minor']);
+
+        return [
+            'sales_order_line_id' => $line->id, 'item_variant_id' => $line->item_variant_id,
+            'sku' => $variant->sku, 'description' => $variant->name, 'quantity_scaled' => $quantity,
+            'unit_price_minor' => $line->unit_price_minor, 'base_minor' => $base, 'discount_minor' => $discount,
+            'tax_minor' => $tax, 'total_minor' => $base - $discount + $tax, 'snapshot' => $snapshot,
+        ];
+    }
+
+    private function customerDueDate(?int $customerId, string $date): ?string
+    {
+        if ($customerId === null) {
+            return null;
+        }
+        $days = DB::table('customer_credit_policies')->where('customer_id', $customerId)
+            ->where('effective_from', '<=', $date)
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $date))
+            ->orderByDesc('effective_from')->value('due_period_days');
+
+        return CarbonImmutable::parse($date)->addDays((int) ($days ?? 0))->toDateString();
+    }
+
+    private function refreshOrderStatus(int $orderId): void
+    {
+        $lines = DB::table('sales_order_lines')->where('sales_order_id', $orderId)->get();
+        $complete = $lines->every(fn ($line): bool => ExactMath::parseQuantity((string) $line->dispatched_quantity)
+            + ExactMath::parseQuantity((string) $line->cancelled_quantity)
+            >= ExactMath::parseQuantity((string) $line->ordered_quantity));
+        $any = $lines->contains(fn ($line): bool => ExactMath::parseQuantity((string) $line->dispatched_quantity) > 0);
+        DB::table('sales_orders')->where('id', $orderId)->update([
+            'status' => $complete ? 'fulfilled' : ($any ? 'partially_fulfilled' : 'confirmed'), 'updated_at' => now(),
+        ]);
+    }
+}

@@ -35,7 +35,7 @@ final class AccountLedger
         $table = $accountType === 'customer' ? 'customer_receivable_entries' : 'supplier_payable_entries';
         $column = $accountType.'_id';
         $allowedKinds = $accountType === 'customer'
-            ? ['invoice', 'payment', 'credit', 'advance', 'opening']
+            ? ['invoice', 'payment', 'credit', 'advance', 'refund', 'correction', 'opening']
             : ['bill', 'payment', 'credit', 'advance', 'refund', 'correction', 'opening'];
         if (! in_array($data['kind'], $allowedKinds, true) || ! in_array($data['direction'], ['debit', 'credit'], true)) {
             throw new BusinessRuleException('The ledger entry type or direction is invalid.', 'invalid_ledger_entry');
@@ -82,10 +82,8 @@ final class AccountLedger
             }
             $debitAllocations = DB::table($allocationTable)->where('debit_entry_id', $debitId);
             $creditAllocations = DB::table($allocationTable)->where('credit_entry_id', $creditId);
-            if ($accountType === 'supplier') {
-                $debitAllocations->whereNull('reversed_at');
-                $creditAllocations->whereNull('reversed_at');
-            }
+            $debitAllocations->whereNull('reversed_at');
+            $creditAllocations->whereNull('reversed_at');
             $debitUsed = (int) $debitAllocations->sum('amount_minor');
             $creditUsed = (int) $creditAllocations->sum('amount_minor');
             if ($amount > (int) $debit->amount_minor - $debitUsed || $amount > (int) $credit->amount_minor - $creditUsed) {

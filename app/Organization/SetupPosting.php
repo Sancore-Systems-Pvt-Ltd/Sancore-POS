@@ -79,6 +79,17 @@ final class SetupPosting
                 'posted_by' => $actor->id,
                 'posted_at' => now(),
             ]);
+            DB::table('inventory_opening_cost_layers')->insert([
+                'opening_stock_id' => $stock,
+                'location_id' => $location->id,
+                'item_variant_id' => $variant->id,
+                'received_quantity' => number_format((float) $data['quantity'], 6, '.', ''),
+                'remaining_quantity' => number_format((float) $data['quantity'], 6, '.', ''),
+                'unit_cost_minor' => $data['unit_cost_minor'],
+                'effective_date' => $settings->inventory_start_date,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
             SetupAudit::record($actor->id, 'posted', 'opening_stock', $stock);
         }, 3);
     }
@@ -293,6 +304,8 @@ final class SetupPosting
                 'unit_cost_minor' => $stock->unit_cost_minor,
             ]);
             DB::table('opening_stock')->where('id', $stock->id)->decrement('available_quantity', $data['quantity']);
+            DB::table('inventory_opening_cost_layers')->where('opening_stock_id', $stock->id)
+                ->decrement('remaining_quantity', $data['quantity'], ['updated_at' => now()]);
             if ($customerId !== null) {
                 $documentNumber = (string) DB::table('setup_sales')->where('id', $sale)->value('document_number');
                 $invoice = $this->ledger->recordReceivable($actor, $customerId, [
