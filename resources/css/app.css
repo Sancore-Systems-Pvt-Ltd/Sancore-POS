@@ -1,6 +1,8 @@
 
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
@@ -9,13 +11,18 @@
 @source '../**/*.tsx';
 
 @theme {
-    --color-primary: #ea580c;
-    --color-primary-dark: #c2410c;
+    --color-primary: #2563eb;
+    --color-primary-dark: #1d4ed8;
+    --color-accent: #0f766e;
 }
 
 @layer base {
     html {
         font-size: 16px;
+    }
+
+    html.dark {
+        color-scheme: dark;
     }
 
     body {
@@ -27,7 +34,7 @@
     input,
     select,
     textarea {
-        @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500;
+        @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500;
     }
 
     input,
@@ -42,6 +49,12 @@
         background-position: right 0.75rem center;
         background-repeat: no-repeat;
         padding-right: 2.5rem !important;
+    }
+
+    .dark input:not([type='checkbox']):not([type='radio']),
+    .dark select,
+    .dark textarea {
+        @apply border-slate-600 bg-slate-900 text-slate-100 placeholder:text-slate-500;
     }
 
     summary::-webkit-details-marker {
@@ -63,11 +76,11 @@
     }
 
     .app-nav-link-active .app-nav-mark {
-        @apply bg-orange-500 text-white ring-orange-400;
+        @apply bg-blue-500 text-white ring-blue-400;
     }
 
     .mobile-nav-link {
-        @apply block rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100;
+        @apply block rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800;
     }
 
     .app-page {
@@ -79,27 +92,27 @@
     }
 
     .app-eyebrow {
-        @apply text-xs font-bold uppercase tracking-[0.14em] text-orange-700;
+        @apply text-xs font-bold uppercase tracking-[0.14em] text-blue-700 dark:text-blue-300;
     }
 
     .app-page-title {
-        @apply mt-1 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl;
+        @apply mt-1 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl dark:text-white;
     }
 
     .app-page-description {
-        @apply mt-2 max-w-3xl text-base leading-7 text-slate-600;
+        @apply mt-2 max-w-3xl text-base leading-7 text-slate-600 dark:text-slate-300;
     }
 
     .app-section-title {
-        @apply mt-1 text-xl font-bold tracking-tight text-slate-950;
+        @apply mt-1 text-xl font-bold tracking-tight text-slate-950 dark:text-white;
     }
 
     .app-panel {
-        @apply overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm;
+        @apply overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900;
     }
 
     .app-panel-header {
-        @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4;
+        @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800;
     }
 
     .app-panel-body {
@@ -107,27 +120,27 @@
     }
 
     .app-button-primary {
-        @apply inline-flex min-h-11 items-center justify-center rounded-xl bg-orange-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50;
+        @apply inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400;
     }
 
     .app-button-secondary {
-        @apply inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+        @apply inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800;
     }
 
     .app-button-danger {
-        @apply inline-flex min-h-11 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700 transition hover:bg-red-50;
+        @apply inline-flex min-h-11 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700 transition hover:bg-red-50 dark:border-red-900 dark:bg-slate-900 dark:text-red-300 dark:hover:bg-red-950/40;
     }
 
     .app-input {
-        @apply mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm placeholder:text-slate-400 hover:border-slate-400;
+        @apply mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm placeholder:text-slate-400 hover:border-slate-400 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:hover:border-slate-500;
     }
 
     .app-label {
-        @apply block text-sm font-semibold text-slate-700;
+        @apply block text-sm font-semibold text-slate-700 dark:text-slate-200;
     }
 
     .app-help {
-        @apply mt-1 text-sm leading-5 text-slate-500;
+        @apply mt-1 text-sm leading-5 text-slate-500 dark:text-slate-400;
     }
 
     .app-table-wrap {
@@ -139,7 +152,7 @@
     }
 
     .app-table thead {
-        @apply bg-slate-50 text-xs uppercase tracking-wider text-slate-500;
+        @apply bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-950/50 dark:text-slate-400;
     }
 
     .app-table th {
@@ -147,19 +160,19 @@
     }
 
     .app-table td {
-        @apply border-t border-slate-100 px-5 py-4 text-slate-700;
+        @apply border-t border-slate-100 px-5 py-4 text-slate-700 dark:border-slate-800 dark:text-slate-300;
     }
 
     .app-table tbody tr {
-        @apply transition hover:bg-slate-50/80;
+        @apply transition hover:bg-slate-50/80 dark:hover:bg-slate-800/60;
     }
 
     .app-badge {
-        @apply inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold capitalize text-slate-700;
+        @apply inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200;
     }
 
     .app-empty {
-        @apply px-5 py-10 text-center text-sm text-slate-500;
+        @apply px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400;
     }
 
     .app-notice {
@@ -167,38 +180,84 @@
     }
 
     .app-notice-success {
-        @apply border-emerald-200 bg-emerald-50 text-emerald-900;
+        @apply border-teal-200 bg-teal-50 text-teal-900 dark:border-teal-900 dark:bg-teal-950/50 dark:text-teal-200;
     }
 
     .app-notice-error {
-        @apply border-red-200 bg-red-50 text-red-900;
+        @apply border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200;
     }
 
     .metric-card {
-        @apply relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm;
+        @apply relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900;
     }
 
     .metric-card-primary {
-        @apply border-orange-200 bg-orange-50/70;
+        @apply border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/30;
     }
 
     .metric-icon {
-        @apply absolute right-4 top-4 grid size-9 place-items-center rounded-xl bg-slate-100 text-xs font-black text-slate-500;
+        @apply absolute right-4 top-4 grid size-9 place-items-center rounded-xl bg-slate-100 text-xs font-black text-slate-500 dark:bg-slate-800 dark:text-slate-300;
     }
 
     .metric-card-primary .metric-icon {
-        @apply bg-orange-500 text-white;
+        @apply bg-blue-500 text-white;
     }
 
     .metric-label {
-        @apply text-sm font-semibold text-slate-500;
+        @apply text-sm font-semibold text-slate-500 dark:text-slate-400;
     }
 
     .metric-value {
-        @apply mt-3 text-3xl font-black tracking-tight text-slate-950;
+        @apply mt-3 text-3xl font-black tracking-tight text-slate-950 dark:text-white;
     }
 
     .metric-note {
-        @apply mt-2 text-sm leading-5 text-slate-500;
+        @apply mt-2 text-sm leading-5 text-slate-500 dark:text-slate-400;
     }
 }
+
+/* Dark-theme bridge for established screens that predate the shared component classes. */
+.dark .bg-white { background-color: var(--color-slate-900) !important; }
+.dark .bg-slate-50,
+.dark .bg-gray-50,
+.dark .bg-stone-50 { background-color: var(--color-slate-950) !important; }
+.dark .bg-slate-100,
+.dark .bg-gray-100,
+.dark .bg-stone-100 { background-color: var(--color-slate-900) !important; }
+.dark .text-slate-950,
+.dark .text-slate-900,
+.dark .text-gray-900,
+.dark .text-stone-950 { color: white !important; }
+.dark .text-slate-700,
+.dark .text-slate-600,
+.dark .text-gray-700,
+.dark .text-gray-600,
+.dark .text-stone-700,
+.dark .text-stone-600 { color: var(--color-slate-300) !important; }
+.dark .text-slate-500,
+.dark .text-gray-500,
+.dark .text-stone-500 { color: var(--color-slate-400) !important; }
+.dark .border-slate-200,
+.dark .border-slate-100,
+.dark .border-gray-200,
+.dark .border-gray-300,
+.dark .border-stone-200,
+.dark .border-stone-300 { border-color: var(--color-slate-700) !important; }
+.dark .divide-slate-100 > :not(:last-child),
+.dark .divide-gray-200 > :not(:last-child),
+.dark .divide-stone-200 > :not(:last-child) { border-color: var(--color-slate-800) !important; }
+
+/* Map older warm-accent utilities to the calmer workspace palette. */
+.bg-orange-500 { background-color: var(--color-blue-500) !important; }
+.bg-orange-600 { background-color: var(--color-blue-600) !important; }
+.bg-orange-700 { background-color: var(--color-blue-700) !important; }
+.hover\:bg-orange-400:hover { background-color: var(--color-blue-400) !important; }
+.hover\:bg-orange-700:hover { background-color: var(--color-blue-700) !important; }
+.hover\:bg-orange-800:hover { background-color: var(--color-blue-800) !important; }
+.text-orange-300 { color: var(--color-blue-300) !important; }
+.text-orange-700 { color: var(--color-blue-700) !important; }
+.text-orange-800 { color: var(--color-blue-800) !important; }
+.border-orange-200 { border-color: var(--color-blue-200) !important; }
+.dark .text-orange-700,
+.dark .text-orange-800 { color: var(--color-blue-300) !important; }
+.dark .border-orange-200 { border-color: var(--color-blue-900) !important; }

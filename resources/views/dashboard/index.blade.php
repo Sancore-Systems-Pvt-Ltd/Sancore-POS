@@ -11,7 +11,7 @@
 <div class="app-page space-y-7">
     <header class="overflow-hidden rounded-3xl bg-slate-950 px-6 py-7 text-white shadow-xl shadow-slate-200/60 sm:px-8 lg:flex lg:items-end lg:justify-between lg:gap-8">
         <div>
-            <div class="mb-5 flex items-center gap-2 text-sm font-semibold text-orange-300">
+            <div class="mb-5 flex items-center gap-2 text-sm font-semibold text-blue-300">
                 <span class="size-2 rounded-full bg-emerald-400"></span>
                 {{ now()->format('l, j F Y') }}
             </div>
@@ -20,7 +20,7 @@
             <p class="mt-3 max-w-2xl text-base leading-7 text-slate-300">Here is the operational picture across sales, stock and cash today.</p>
         </div>
         @can('pos.view')
-            <a href="{{ route('pos.index') }}" class="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-orange-500 px-5 text-sm font-bold text-white shadow-lg shadow-orange-950/30 transition hover:bg-orange-400 lg:mt-0">
+            <a href="{{ route('pos.index') }}" class="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-500 px-5 text-sm font-bold text-white shadow-lg shadow-blue-950/30 transition hover:bg-blue-400 lg:mt-0">
                 Open counter POS
             </a>
         @endcan
@@ -66,8 +66,8 @@
             </div>
             <div class="grid gap-3 p-5 sm:grid-cols-2">
                 @forelse($quickActions as $action)
-                    <a href="{{ route($action['route']) }}" class="group flex items-center gap-4 rounded-2xl border border-slate-200 p-4 transition hover:-translate-y-0.5 hover:border-orange-300 hover:bg-orange-50/50 hover:shadow-md">
-                        <span class="grid size-11 shrink-0 place-items-center rounded-xl {{ $action['tone'] === 'primary' ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-700 group-hover:bg-white' }} font-black">{{ str($action['label'])->substr(0, 1) }}</span>
+                    <a href="{{ route($action['route']) }}" class="group flex items-center gap-4 rounded-2xl border border-slate-200 p-4 transition hover:-translate-y-0.5 hover:border-blue-300 hover:bg-blue-50/50 hover:shadow-md dark:border-slate-700 dark:hover:border-blue-700 dark:hover:bg-blue-950/20">
+                        <span class="grid size-11 shrink-0 place-items-center rounded-xl {{ $action['tone'] === 'primary' ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-700 group-hover:bg-white dark:bg-slate-800 dark:text-slate-200 dark:group-hover:bg-slate-700' }} font-black">{{ str($action['label'])->substr(0, 1) }}</span>
                         <span class="min-w-0"><span class="block font-bold text-slate-900">{{ $action['label'] }}</span><span class="mt-0.5 block text-sm text-slate-500">{{ $action['description'] }}</span></span>
                     </a>
                 @empty
@@ -89,7 +89,7 @@
                 @endforeach
             </dl>
             @can('manage-organization')
-                <div class="border-t border-slate-100 p-5"><a href="{{ route('organization.show') }}#setup-readiness" class="text-sm font-bold text-orange-700 hover:text-orange-800">Review setup readiness</a></div>
+                <div class="border-t border-slate-100 p-5"><a href="{{ route('organization.show') }}#setup-readiness" class="text-sm font-bold text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200">Review setup readiness</a></div>
             @endcan
         </section>
     </div>

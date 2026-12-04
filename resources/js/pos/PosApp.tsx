@@ -197,7 +197,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                     <div className="mt-4 grid max-h-72 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                         {results.map((item) => {
                             const available = Number(item.availability[String(registerId)] ?? 0);
-                            return <button type="button" key={item.id} onClick={() => add(item)} disabled={available <= 0} className="rounded-2xl border border-slate-200 p-4 text-left transition hover:border-orange-300 hover:bg-orange-50/50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-55">
+                            return <button type="button" key={item.id} onClick={() => add(item)} disabled={available <= 0} className="rounded-2xl border border-slate-200 p-4 text-left transition hover:border-blue-300 hover:bg-blue-50/50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-55 dark:border-slate-700 dark:hover:border-blue-700 dark:hover:bg-blue-950/20 dark:disabled:bg-slate-900">
                                 <span className="block truncate font-bold text-slate-950">{item.name}</span>
                                 <span className="mt-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">{item.sku}</span>
                                 <span className="mt-3 flex items-center justify-between gap-3 text-sm"><span className="font-bold text-slate-900">{money(item.sales_price_minor)}</span><span className={available > 0 ? 'text-emerald-700' : 'text-red-700'}>{available} available</span></span>
@@ -247,7 +247,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                     <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Required evidence or reference" className="mt-1 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white placeholder:text-slate-500"/>
                 </label>}
                 <div className="flex items-center justify-between rounded-xl bg-slate-900 px-4 py-3 text-sm"><span className="text-slate-400">Change due</span><span className="font-bold">{money(tender?.type === 'cash' ? Math.max(0, tendered - total) : 0)}</span></div>
-                <button disabled={busy || !canComplete} onClick={complete} className="min-h-12 w-full rounded-xl bg-orange-500 px-4 font-bold text-white transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-40">{busy ? 'Processing…' : 'Complete sale'}</button>
+                <button disabled={busy || !canComplete} onClick={complete} className="min-h-12 w-full rounded-xl bg-blue-500 px-4 font-bold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-40">{busy ? 'Processing…' : 'Complete sale'}</button>
                 <button disabled={busy || !lines.length} onClick={hold} className="min-h-11 w-full rounded-xl border border-slate-700 px-4 font-semibold text-slate-200 transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-40">Hold cart</button>
                 {message && <p role="status" className={`rounded-xl border p-3 text-sm leading-5 ${messageTone === 'error' ? 'border-red-800 bg-red-950/60 text-red-200' : 'border-emerald-800 bg-emerald-950/50 text-emerald-200'}`}>{message}</p>}
             </div>

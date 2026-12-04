@@ -5,12 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'SanCore POS')</title>
+    <script>
+        (() => {
+            try {
+                const preference = localStorage.getItem('sancore-theme') || 'system';
+                const dark = preference === 'dark' || (preference === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+                document.documentElement.classList.toggle('dark', dark);
+                document.documentElement.dataset.theme = preference;
+                document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+            } catch (_) {}
+        })();
+    </script>
     @stack('head')
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.tsx'])
 </head>
 
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
 @php
     $user = auth()->user();
     $groups = [
@@ -53,8 +64,8 @@
     <div class="min-h-screen lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
         <aside class="hidden border-r border-slate-800 bg-slate-950 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
             <div class="border-b border-slate-800/80 px-5 py-5">
-                <a href="{{ route('home') }}" class="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-400">
-                    <span class="grid size-10 place-items-center rounded-xl bg-orange-500 text-lg font-black shadow-lg shadow-orange-950/30">S</span>
+                <a href="{{ route('home') }}" class="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-400">
+                    <span class="grid size-10 place-items-center rounded-xl bg-blue-500 text-lg font-black shadow-lg shadow-blue-950/30">S</span>
                     <span class="min-w-0"><span class="block truncate text-base font-bold tracking-tight">SanCore POS</span><span class="block truncate text-xs text-slate-400">Retail operations</span></span>
                 </a>
             </div>
@@ -108,16 +119,16 @@
         </aside>
 
         <div class="min-w-0">
-            <header class="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur">
+            <header class="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
                 <div class="flex min-h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
                     <div class="flex min-w-0 items-center gap-3">
                         <details class="group/mobile relative lg:hidden">
-                            <summary class="grid size-10 cursor-pointer list-none place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm">
+                            <summary class="grid size-10 cursor-pointer list-none place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                                 <span class="sr-only">Open navigation</span>
                                 <svg class="size-5 group-open/mobile:hidden" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                                 <svg class="hidden size-5 group-open/mobile:block" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                             </summary>
-                            <div class="fixed inset-x-3 top-16 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
+                            <div class="fixed inset-x-3 top-16 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
                                 @foreach($groups as $group)
                                     @if(collect($group['items'])->contains('visible', true))
                                         <p class="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-slate-400">{{ $group['label'] }}</p>
@@ -132,13 +143,26 @@
                                         @if($item['visible'])<a href="{{ route($item['route']) }}" class="mobile-nav-link">{{ $item['label'] }}</a>@endif
                                     @endforeach
                                 @endif
+                                <div class="mt-3 border-t border-slate-200 px-3 pt-3 dark:border-slate-700">
+                                    <label class="app-label">Theme
+                                        <select data-theme-select class="app-input">
+                                            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+                                        </select>
+                                    </label>
+                                </div>
                             </div>
                         </details>
-                        <div class="min-w-0"><p class="truncate text-xs font-semibold text-slate-500">{{ $current['group'] ?? 'Workspace' }}</p><p class="truncate text-sm font-bold text-slate-900">{{ $current['label'] ?? 'SanCore POS' }}</p></div>
+                        <div class="min-w-0"><p class="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">{{ $current['group'] ?? 'Workspace' }}</p><p class="truncate text-sm font-bold text-slate-900 dark:text-white">{{ $current['label'] ?? 'SanCore POS' }}</p></div>
                     </div>
                     <div class="flex items-center gap-2">
+                        <label class="relative hidden sm:block">
+                            <span class="sr-only">Color theme</span>
+                            <select data-theme-select class="min-h-10 rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 text-sm font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                                <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+                            </select>
+                        </label>
                         @can('pos.view')<a href="{{ route('pos.index') }}" class="hidden rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-800 sm:inline-flex">New sale</a>@endcan
-                        <span class="grid size-9 place-items-center rounded-full bg-orange-100 text-sm font-black text-orange-800">{{ str($user->name)->substr(0, 1)->upper() }}</span>
+                        <span class="grid size-9 place-items-center rounded-full bg-blue-100 text-sm font-black text-blue-800 dark:bg-blue-950 dark:text-blue-200">{{ str($user->name)->substr(0, 1)->upper() }}</span>
                     </div>
                 </div>
             </header>
@@ -151,6 +175,12 @@
         </div>
     </div>
 @else
+    <label class="fixed right-4 top-4 z-50">
+        <span class="sr-only">Color theme</span>
+        <select data-theme-select class="min-h-10 rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 text-sm font-semibold text-slate-700 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+        </select>
+    </label>
     <main>
         @if(session('status'))<div role="status" class="app-notice app-notice-success"><span>{{ session('status') }}</span></div>@endif
         @if(isset($errors) && $errors->any())<div role="alert" class="app-notice app-notice-error"><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif

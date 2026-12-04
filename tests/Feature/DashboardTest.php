@@ -27,6 +27,10 @@ final class DashboardTest extends TestCase
             ->assertSee('Good')
             ->assertSee('At a glance')
             ->assertSee('Business settings')
-            ->assertSee('Settings');
+            ->assertSee('Settings')
+            ->assertSee('data-theme-select', false)
+            ->assertSee('<option value="system">System</option>', false)
+            ->assertSee('<option value="light">Light</option>', false)
+            ->assertSee('<option value="dark">Dark</option>', false);
     }
 }
