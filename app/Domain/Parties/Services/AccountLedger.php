@@ -36,7 +36,7 @@ final class AccountLedger
         $column = $accountType.'_id';
         $allowedKinds = $accountType === 'customer'
             ? ['invoice', 'payment', 'credit', 'advance', 'opening']
-            : ['bill', 'payment', 'credit', 'advance', 'opening'];
+            : ['bill', 'payment', 'credit', 'advance', 'refund', 'correction', 'opening'];
         if (! in_array($data['kind'], $allowedKinds, true) || ! in_array($data['direction'], ['debit', 'credit'], true)) {
             throw new BusinessRuleException('The ledger entry type or direction is invalid.', 'invalid_ledger_entry');
         }
@@ -80,8 +80,14 @@ final class AccountLedger
             if ($debit->{$accountColumn} !== $credit->{$accountColumn} || $debit->currency !== $credit->currency) {
                 throw new BusinessRuleException('Entries from different accounts or currencies cannot be allocated.', 'cross_account_allocation');
             }
-            $debitUsed = (int) DB::table($allocationTable)->where('debit_entry_id', $debitId)->sum('amount_minor');
-            $creditUsed = (int) DB::table($allocationTable)->where('credit_entry_id', $creditId)->sum('amount_minor');
+            $debitAllocations = DB::table($allocationTable)->where('debit_entry_id', $debitId);
+            $creditAllocations = DB::table($allocationTable)->where('credit_entry_id', $creditId);
+            if ($accountType === 'supplier') {
+                $debitAllocations->whereNull('reversed_at');
+                $creditAllocations->whereNull('reversed_at');
+            }
+            $debitUsed = (int) $debitAllocations->sum('amount_minor');
+            $creditUsed = (int) $creditAllocations->sum('amount_minor');
             if ($amount > (int) $debit->amount_minor - $debitUsed || $amount > (int) $credit->amount_minor - $creditUsed) {
                 throw new BusinessRuleException('Allocation exceeds the remaining entry amount.', 'allocation_exceeds_remaining');
             }
