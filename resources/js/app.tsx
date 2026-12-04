@@ -1,13 +1,21 @@
 import './bootstrap';
+import './theme';
 import axios from 'axios';
 import { createRoot } from 'react-dom/client';
 import { CatalogueApp } from './catalogue/CatalogueApp';
 import type { CatalogueBootstrap } from './catalogue/types';
+import { PosApp } from './pos/PosApp';
 
 const catalogueRoot = document.querySelector<HTMLElement>('#catalogue-app');
 if (catalogueRoot) {
     const bootstrap = JSON.parse(catalogueRoot.dataset.bootstrap ?? '{}') as CatalogueBootstrap;
     createRoot(catalogueRoot).render(<CatalogueApp bootstrap={bootstrap} />);
+}
+
+const posRoot = document.querySelector<HTMLElement>('#pos-app');
+if (posRoot) {
+    const bootstrap = JSON.parse(posRoot.dataset.bootstrap ?? '{}');
+    createRoot(posRoot).render(<PosApp bootstrap={bootstrap} />);
 }
 
 const saleForm = document.querySelector<HTMLFormElement>('[data-sample-sale]');

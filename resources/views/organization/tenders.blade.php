@@ -1,6 +1,5 @@
 <section id="tenders" class="{{ $panelClass }}">
-    <h2 class="mb-2 text-xl font-semibold">Payment methods</h2>
-    <p class="mb-4 text-sm text-gray-700">Configure the tender labels you plan to use at checkout.</p>
+    <div class="mb-5"><p class="app-eyebrow">Checkout</p><h2 class="app-section-title">Payment methods</h2><p class="app-help">Configure tender labels, settlement accounts and evidence requirements.</p></div>
     @foreach ($tenders->concat([null]) as $tender)
         @php
             $form = 'tender-' . ($tender?->id ?? 'new');
@@ -8,7 +7,7 @@
             $type = $editing ? old('type') : $tender?->type;
             $active = $editing ? old('active') : ($tender?->active ?? true);
         @endphp
-        <form method="POST" class="mb-4 grid items-end gap-3 sm:grid-cols-5"
+        <form method="POST" class="mb-4 grid items-end gap-3 sm:grid-cols-4 xl:grid-cols-8"
               action="{{ $tender ? route('organization.tenders.update', $tender->id) : route('organization.tenders.store') }}">
             @csrf
             @if ($tender)
@@ -29,6 +28,26 @@
                     @foreach (config('organization.tender_types') as $value => $label)
                         <option value="{{ $value }}" @selected($type === $value)>{{ $label }}</option>
                     @endforeach
+                </select>
+            </x-setup-field>
+            <x-setup-field label="Receiving account" description="Select the cash, card, or bank account changed by this tender." :help-id="$form . '-account-help'">
+                <select name="payment_account_id" aria-describedby="{{ $form }}-account-help" required class="{{ $fieldClass }}">
+                    <option value="">Select account</option>
+                    @foreach($paymentAccounts as $account)
+                        <option value="{{ $account->id }}" @selected((int) ($editing ? old('payment_account_id') : $tender?->payment_account_id) === $account->id)>{{ $account->name }}</option>
+                    @endforeach
+                </select>
+            </x-setup-field>
+            <x-setup-field label="Evidence" description="Require an external reference for manual payments." :help-id="$form . '-reference-help'">
+                <select name="reference_required" aria-describedby="{{ $form }}-reference-help" class="{{ $fieldClass }}">
+                    <option value="1" @selected((bool) ($editing ? old('reference_required') : $tender?->reference_required))>Required</option>
+                    <option value="0" @selected(!(bool) ($editing ? old('reference_required') : ($tender?->reference_required ?? false)))>Optional</option>
+                </select>
+            </x-setup-field>
+            <x-setup-field label="Register use" description="Control whether cashiers may select this tender." :help-id="$form . '-register-help'">
+                <select name="register_enabled" aria-describedby="{{ $form }}-register-help" class="{{ $fieldClass }}">
+                    <option value="1" @selected((bool) ($editing ? old('register_enabled') : ($tender?->register_enabled ?? true)))>Allowed</option>
+                    <option value="0" @selected(!(bool) ($editing ? old('register_enabled') : ($tender?->register_enabled ?? true)))>Back office only</option>
                 </select>
             </x-setup-field>
             <x-setup-field label="Status" description="Use Active for a payment method you plan to use." :help-id="$form . '-active-help'">

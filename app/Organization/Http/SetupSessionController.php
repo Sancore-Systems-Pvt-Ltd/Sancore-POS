@@ -24,7 +24,7 @@ class SetupSessionController
     public function create(Request $request): View|RedirectResponse
     {
         if ($request->user()?->can('manage-organization')) {
-            return redirect()->route('organization.show');
+            return redirect()->route('home');
         }
         if ($request->user()?->can('post-setup-sale')) {
             return redirect()->route('setup-sales.show');
@@ -51,7 +51,7 @@ class SetupSessionController
         $this->audit->record($request->user()->id, 'authenticated', $request->user()->id);
 
         if ($this->authorization->allows($request->user(), PermissionCode::OrganizationView)) {
-            return redirect()->intended(route('organization.show'));
+            return redirect()->intended(route('home'));
         }
 
         if ($this->authorization->allows($request->user(), PermissionCode::SetupSalesView)) {
@@ -62,7 +62,7 @@ class SetupSessionController
 
         $request->session()->forget('url.intended');
 
-        return redirect('/')->with('status', 'Signed in. Your account has no operational role yet.');
+        return redirect()->route('home');
     }
 
     public function destroy(Request $request): RedirectResponse

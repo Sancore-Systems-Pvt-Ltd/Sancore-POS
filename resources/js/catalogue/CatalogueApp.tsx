@@ -6,8 +6,8 @@ import type { CatalogueBootstrap, CatalogueItem, ItemType, TrackingMode } from '
 interface AxisDraft { name: string; values: string; }
 interface VariantDraft { key: string; attributes: Record<string, string>; sku: string; barcode: string; }
 
-const inputClass = 'mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 focus:border-orange-700 focus:outline-none';
-const buttonClass = 'rounded-md bg-orange-700 px-4 py-2 font-semibold text-white hover:bg-orange-800 disabled:cursor-not-allowed disabled:opacity-50';
+const inputClass = 'app-input';
+const buttonClass = 'app-button-primary';
 
 function combinations(axes: AxisDraft[]): VariantDraft[] {
     const valid = axes
@@ -62,23 +62,19 @@ export function CatalogueApp({ bootstrap }: { bootstrap: CatalogueBootstrap }) {
         }
     };
 
-    return <div className="min-h-screen bg-stone-100 text-stone-950">
-        <header className="border-b border-stone-200 bg-white">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
-                <div>
-                    <p className="text-sm font-bold tracking-widest text-orange-800 uppercase">Inventory</p>
-                    <h1 className="text-3xl font-bold tracking-tight">Item catalogue</h1>
-                </div>
-                <div className="flex gap-3">
-                    <a className="rounded-md border border-stone-300 px-4 py-2 font-semibold" href="/">Home</a>
-                    {bootstrap.permissions.create && <button className={buttonClass} onClick={() => setShowEditor((shown) => !shown)}>
-                        {showEditor ? 'Close editor' : 'New item'}
-                    </button>}
-                </div>
+    return <div className="app-page space-y-6">
+        <header className="app-page-header">
+            <div>
+                <p className="app-eyebrow">Stock &amp; supply</p>
+                <h1 className="app-page-title">Item catalogue</h1>
+                <p className="app-page-description">Manage sellable identity, variants, barcodes, prices and stock tracking rules.</p>
             </div>
+            {bootstrap.permissions.create && <button className={buttonClass} onClick={() => setShowEditor((shown) => !shown)}>
+                {showEditor ? 'Close editor' : 'New item'}
+            </button>}
         </header>
 
-        <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
+        <main className="space-y-6">
             {(notice || error) && <p role={error ? 'alert' : 'status'} className={`rounded-md border px-4 py-3 ${error ? 'border-red-300 bg-red-50 text-red-900' : 'border-green-300 bg-green-50 text-green-900'}`}>
                 {error || notice}
             </p>}
@@ -112,7 +108,7 @@ export function CatalogueApp({ bootstrap }: { bootstrap: CatalogueBootstrap }) {
                             <td className="p-3">{variant.sales_price_minor} <span className="text-xs">{bootstrap.currency} minor</span>{bootstrap.permissions.viewPurchasePrices && <div className="text-xs text-stone-500">Cost {variant.purchase_price_minor ?? '—'}</div>}</td>
                             <td className="p-3">{variant.available_quantity ?? 'Not tracked'}</td>
                             <td className="p-3">{item.active && variant.active ? 'Active' : 'Inactive'}</td>
-                            <td className="p-3">{index === 0 && <div className="flex flex-col items-start gap-2">{bootstrap.permissions.update && <button className="font-semibold text-orange-800 underline" onClick={() => setSelectedItem(item)}>Manage</button>}{bootstrap.permissions.deactivate && <button className="font-semibold text-orange-800 underline" onClick={() => void changeStatus(item)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}</div>}</td>
+                            <td className="p-3">{index === 0 && <div className="flex flex-col items-start gap-2">{bootstrap.permissions.update && <button className="font-semibold text-blue-700 underline dark:text-blue-300" onClick={() => setSelectedItem(item)}>Manage</button>}{bootstrap.permissions.deactivate && <button className="font-semibold text-blue-700 underline dark:text-blue-300" onClick={() => void changeStatus(item)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}</div>}</td>
                         </tr>))}</tbody>
                     </table></div>}
             </section>
@@ -146,7 +142,7 @@ function ItemManager({ item, canUpdate, onClose, onChanged, onError }: { item: C
     const removeImage = async (imageId: number) => {
         try { await axios.delete(`/catalogue/images/${imageId}`); onChanged(); } catch (requestError) { onError(errorMessage(requestError)); }
     };
-    return <section className="space-y-5 rounded-xl border border-orange-200 bg-white p-6">
+    return <section className="space-y-5 rounded-xl border border-blue-200 bg-white p-6 dark:border-blue-900 dark:bg-slate-900">
         <div className="flex items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">Manage {item.name}</h2><p className="text-stone-600">Identifiers and private product images belong to a sellable SKU.</p></div><button className="underline" onClick={onClose}>Close</button></div>
         {item.variants.map((variant) => <article className="rounded-lg border border-stone-200 p-4" key={variant.id}>
             <h3 className="text-lg font-bold">{variant.sku} <span className="text-sm font-normal text-stone-600">{Object.values(variant.attributes).join(' / ')}</span></h3>
@@ -203,7 +199,7 @@ function ItemEditor({ bootstrap, onCreated, onError }: { bootstrap: CatalogueBoo
         } catch (requestError) { onError(errorMessage(requestError)); } finally { setSaving(false); }
     };
 
-    return <form onSubmit={(event) => void submit(event)} className="space-y-6 rounded-xl border border-orange-200 bg-white p-6">
+    return <form onSubmit={(event) => void submit(event)} className="space-y-6 rounded-xl border border-blue-200 bg-white p-6 dark:border-blue-900 dark:bg-slate-900">
         <div><h2 className="text-2xl font-bold">Create item or service</h2><p className="text-stone-600">The parent describes the product. Every stock or sale identity is a variant with its own SKU.</p></div>
         <div className="grid gap-4 md:grid-cols-3">
             <label>Type<select className={inputClass} value={type} onChange={(event) => { const next = event.target.value as ItemType; setType(next); if (next === 'service') setTracking('untracked'); }}><option value="goods">Goods</option><option value="service">Service</option></select></label>
@@ -224,7 +220,7 @@ function ItemEditor({ bootstrap, onCreated, onError }: { bootstrap: CatalogueBoo
 
         <fieldset className="space-y-3 border-t border-stone-200 pt-5"><legend className="text-lg font-bold">Variant attributes</legend><p className="text-sm text-stone-600">Leave empty for one default SKU, or add axes such as Color and Size. Separate values with commas.</p>
             {axes.map((axis, index) => <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]" key={index}><input aria-label={`Attribute ${index + 1} name`} className={inputClass} placeholder="Attribute name" value={axis.name} onChange={(event) => setAxes((current) => current.map((entry, position) => position === index ? { ...entry, name: event.target.value } : entry))} /><input aria-label={`Attribute ${index + 1} values`} className={inputClass} placeholder="Small, Medium, Large" value={axis.values} onChange={(event) => setAxes((current) => current.map((entry, position) => position === index ? { ...entry, values: event.target.value } : entry))} /><button type="button" className="self-end px-3 py-2 text-red-800 underline" onClick={() => setAxes((current) => current.filter((_, position) => position !== index))}>Remove</button></div>)}
-            {axes.length < 3 && <button type="button" className="font-semibold text-orange-800 underline" onClick={() => setAxes((current) => [...current, { name: '', values: '' }])}>Add attribute</button>}
+            {axes.length < 3 && <button type="button" className="font-semibold text-blue-700 underline dark:text-blue-300" onClick={() => setAxes((current) => [...current, { name: '', values: '' }])}>Add attribute</button>}
         </fieldset>
 
         <fieldset className="space-y-3 border-t border-stone-200 pt-5"><legend className="text-lg font-bold">Sellable variants ({generated.length})</legend>

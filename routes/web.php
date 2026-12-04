@@ -13,11 +13,19 @@ use App\Http\Controllers\Catalogue\ItemStatusController;
 use App\Http\Controllers\Catalogue\ProductImageController;
 use App\Http\Controllers\Catalogue\ReferenceDataController;
 use App\Http\Controllers\Catalogue\VariantController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
+use App\Http\Controllers\Inventory\InventoryController;
 use App\Http\Controllers\Parties\PartyController;
+use App\Http\Controllers\Payments\CustomerPaymentController;
+use App\Http\Controllers\POS\PosController;
 use App\Http\Controllers\Pricing\PricingController;
 use App\Http\Controllers\Purchasing\PurchasingController;
+use App\Http\Controllers\Returns\CustomerReturnController;
+use App\Http\Controllers\Sales\SalesController;
+use App\Http\Controllers\Sessions\CashSessionController;
+use App\Http\Controllers\Valuation\ValuationController;
 use App\Organization\Http\ReceiptPrintCheckController;
 use App\Organization\Http\SetupController;
 use App\Organization\Http\SetupPostingController;
@@ -25,9 +33,11 @@ use App\Organization\Http\SetupSessionController;
 use App\Organization\Http\StaffAssignmentController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-})->name('home');
+Route::get('/', DashboardController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->name('home');
+
+Route::view('/about', 'welcome')->name('about');
 
 Route::get('/login', [SetupSessionController::class, 'create'])->name('login');
 Route::post('/login', [SetupSessionController::class, 'store'])
@@ -282,4 +292,74 @@ Route::prefix('billing')->name('billing.')
         Route::post('/credits/{credit}/apply', [BillingController::class, 'applyCredit'])->middleware('permission:billing.credits.apply')->whereNumber('credit')->name('credits.apply');
         Route::post('/credits/{credit}/refund', [BillingController::class, 'refundCredit'])->middleware('permission:billing.credits.apply')->whereNumber('credit')->name('credits.refund');
         Route::post('/settlements/{type}/{id}/reverse', [BillingController::class, 'reverseSettlement'])->middleware('permission:billing.settlements.reverse')->whereNumber('id')->name('settlements.reverse');
+    });
+
+Route::prefix('pos')->name('pos.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [PosController::class, 'index'])->middleware('permission:pos.view')->name('index');
+        Route::post('/carts', [PosController::class, 'hold'])->middleware('permission:pos.cart.manage')->name('carts.hold');
+        Route::get('/carts/{cart}', [PosController::class, 'recall'])->middleware('permission:pos.cart.manage')->whereNumber('cart')->name('carts.recall');
+        Route::post('/complete', [PosController::class, 'complete'])->middleware('permission:pos.complete')->name('complete');
+        Route::get('/receipts/{invoice}', [PosController::class, 'receipt'])->middleware('permission:receipts.print')->whereNumber('invoice')->name('receipts.show');
+    });
+
+Route::prefix('sales')->name('sales.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [SalesController::class, 'index'])->middleware('permission:sales.view')->name('index');
+        Route::post('/orders', [SalesController::class, 'storeOrder'])->middleware('permission:sales.orders.manage')->name('orders.store');
+        Route::post('/orders/{order}/confirm', [SalesController::class, 'confirm'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.confirm');
+        Route::post('/orders/{order}/invoice', [SalesController::class, 'invoice'])->middleware('permission:sales.invoices.post')->whereNumber('order')->name('orders.invoice');
+        Route::post('/dispatches', [SalesController::class, 'dispatch'])->middleware('permission:sales.dispatch.post')->name('dispatches.store');
+        Route::post('/orders/{order}/cancel', [SalesController::class, 'cancel'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.cancel');
+    });
+
+Route::prefix('payments')->name('payments.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [CustomerPaymentController::class, 'index'])->middleware('permission:payments.view')->name('index');
+        Route::post('/', [CustomerPaymentController::class, 'store'])->middleware('permission:payments.customer.create')->name('store');
+        Route::post('/{payment}/allocate', [CustomerPaymentController::class, 'allocate'])->middleware('permission:payments.customer.allocate')->whereNumber('payment')->name('allocate');
+        Route::post('/{payment}/reverse', [CustomerPaymentController::class, 'reverse'])->middleware('permission:payments.customer.reverse')->whereNumber('payment')->name('reverse');
+    });
+
+Route::prefix('returns')->name('returns.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [CustomerReturnController::class, 'index'])->middleware('permission:returns.view')->name('index');
+        Route::post('/', [CustomerReturnController::class, 'store'])->middleware('permission:returns.manage')->name('store');
+        Route::post('/{return}/approve', [CustomerReturnController::class, 'approve'])->middleware('permission:returns.approve')->whereNumber('return')->name('approve');
+        Route::post('/{return}/receive', [CustomerReturnController::class, 'receive'])->middleware('permission:returns.receive')->whereNumber('return')->name('receive');
+        Route::post('/credits/{credit}/refund', [CustomerReturnController::class, 'refund'])->middleware('permission:refunds.process')->whereNumber('credit')->name('refund');
+        Route::post('/{return}/exchange', [CustomerReturnController::class, 'exchange'])->middleware('permission:returns.manage')->whereNumber('return')->name('exchange');
+    });
+
+Route::prefix('sessions')->name('sessions.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [CashSessionController::class, 'index'])->middleware('permission:sessions.view')->name('index');
+        Route::post('/', [CashSessionController::class, 'open'])->middleware('permission:sessions.open')->name('open');
+        Route::post('/{session}/movements', [CashSessionController::class, 'movement'])->middleware('permission:cash_movements.manage')->whereNumber('session')->name('movements.store');
+        Route::post('/{session}/count', [CashSessionController::class, 'count'])->middleware('permission:sessions.close')->whereNumber('session')->name('count');
+        Route::post('/{session}/close', [CashSessionController::class, 'close'])->middleware('permission:sessions.close')->whereNumber('session')->name('close');
+        Route::post('/{session}/reconcile', [CashSessionController::class, 'reconcile'])->middleware('permission:sessions.reconcile')->whereNumber('session')->name('reconcile');
+    });
+
+Route::prefix('inventory')->name('inventory.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [InventoryController::class, 'index'])->middleware('permission:inventory.view')->name('index');
+        Route::post('/counts', [InventoryController::class, 'createCount'])->middleware('permission:inventory.counts.manage')->name('counts.store');
+        Route::put('/counts/{count}', [InventoryController::class, 'enterCount'])->middleware('permission:inventory.counts.manage')->whereNumber('count')->name('counts.update');
+        Route::post('/counts/{count}/approve', [InventoryController::class, 'approveCount'])->middleware('permission:inventory.adjustments.post')->whereNumber('count')->name('counts.approve');
+        Route::post('/counts/{count}/post', [InventoryController::class, 'postCount'])->middleware('permission:inventory.adjustments.post')->whereNumber('count')->name('counts.post');
+        Route::post('/condition-movements', [InventoryController::class, 'moveCondition'])->middleware('permission:inventory.conditions.move')->name('conditions.move');
+    });
+
+Route::prefix('valuation')->name('valuation.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [ValuationController::class, 'index'])->middleware('permission:valuation.view')->name('index');
+        Route::post('/layers/{layer}/adjust', [ValuationController::class, 'adjust'])->middleware('permission:valuation.adjust')->whereNumber('layer')->name('adjust');
     });

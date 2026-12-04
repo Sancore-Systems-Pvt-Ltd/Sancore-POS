@@ -34,7 +34,7 @@ class OrganizationSetupTest extends TestCase
         $this->post('/logout')->assertRedirect('/login');
 
         $this->post('/login', ['email' => $admin->email, 'password' => 'password'])
-            ->assertRedirect('/setup');
+            ->assertRedirect('/');
         $this->assertAuthenticatedAs($admin);
 
         $this->post('/logout')->assertRedirect('/login');

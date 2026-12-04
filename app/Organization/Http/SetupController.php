@@ -69,6 +69,7 @@ class SetupController
                 fn ($register) => $registerStaff->contains('register_id', $register->id),
             ),
             'tenders' => $tenders,
+            'paymentAccounts' => DB::table('payment_accounts')->where('active', true)->orderBy('name')->get(),
             'activeRegisters' => $activeRegisters,
             'verifiedRegisters' => $verifiedRegisters->keyBy('id'),
             'cashierIds' => $cashierIds,
