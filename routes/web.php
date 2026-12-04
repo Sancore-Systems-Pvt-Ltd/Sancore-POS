@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Catalogue\BarcodeController;
 use App\Http\Controllers\Catalogue\CataloguePageController;
 use App\Http\Controllers\Catalogue\CatalogueSettingsController;
@@ -262,4 +263,23 @@ Route::prefix('purchasing')->name('purchasing.')
         Route::post('/receipt-lines/{line}/approve-overage', [PurchasingController::class, 'approveOverage'])->middleware('permission:purchasing.receipts.overage.approve')->whereNumber('line')->name('receipts.overage.approve');
         Route::post('/receipts/{receipt}/post', [PurchasingController::class, 'postReceipt'])->middleware('permission:purchasing.receipts.post')->whereNumber('receipt')->name('receipts.post');
         Route::post('/receipts/{receipt}/reverse', [PurchasingController::class, 'reverseReceipt'])->middleware('permission:purchasing.receipts.reverse')->whereNumber('receipt')->name('receipts.reverse');
+    });
+
+Route::prefix('billing')->name('billing.')
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->group(function () {
+        Route::get('/', [BillingController::class, 'index'])->middleware('permission:billing.view')->name('index');
+        Route::post('/bills', [BillingController::class, 'storeBill'])->middleware('permission:billing.bills.create')->name('bills.store');
+        Route::post('/bills/{bill}/resolve', [BillingController::class, 'resolveBill'])->middleware('permission:billing.bills.resolve')->whereNumber('bill')->name('bills.resolve');
+        Route::post('/bills/{bill}/post', [BillingController::class, 'postBill'])->middleware('permission:billing.bills.post')->whereNumber('bill')->name('bills.post');
+        Route::post('/bills/{bill}/attachments', [BillingController::class, 'storeAttachment'])->middleware('permission:billing.attachments.manage')->whereNumber('bill')->name('bills.attachments.store');
+        Route::get('/attachments/{attachment}', [BillingController::class, 'downloadAttachment'])->middleware('permission:billing.view')->whereNumber('attachment')->name('attachments.download');
+        Route::post('/payments', [BillingController::class, 'storePayment'])->middleware('permission:billing.payments.create')->name('payments.store');
+        Route::post('/payments/{payment}/allocate-advance', [BillingController::class, 'applyAdvance'])->middleware('permission:billing.payments.create')->whereNumber('payment')->name('payments.allocate-advance');
+        Route::post('/returns', [BillingController::class, 'storeReturn'])->middleware('permission:billing.returns.create')->name('returns.store');
+        Route::post('/returns/{supplierReturn}/dispatch', [BillingController::class, 'dispatchReturn'])->middleware('permission:billing.returns.dispatch')->whereNumber('supplierReturn')->name('returns.dispatch');
+        Route::post('/credits', [BillingController::class, 'storeCredit'])->middleware('permission:billing.credits.create')->name('credits.store');
+        Route::post('/credits/{credit}/apply', [BillingController::class, 'applyCredit'])->middleware('permission:billing.credits.apply')->whereNumber('credit')->name('credits.apply');
+        Route::post('/credits/{credit}/refund', [BillingController::class, 'refundCredit'])->middleware('permission:billing.credits.apply')->whereNumber('credit')->name('credits.refund');
+        Route::post('/settlements/{type}/{id}/reverse', [BillingController::class, 'reverseSettlement'])->middleware('permission:billing.settlements.reverse')->whereNumber('id')->name('settlements.reverse');
     });

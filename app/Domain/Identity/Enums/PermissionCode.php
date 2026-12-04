@@ -91,4 +91,16 @@ enum PermissionCode: string
     case GoodsReceiptsOverageApprove = 'purchasing.receipts.overage.approve';
     case GoodsReceiptsReverse = 'purchasing.receipts.reverse';
     case PurchasingAttachmentsManage = 'purchasing.attachments.manage';
+
+    case BillingView = 'billing.view';
+    case SupplierBillsCreate = 'billing.bills.create';
+    case SupplierBillsResolve = 'billing.bills.resolve';
+    case SupplierBillsPost = 'billing.bills.post';
+    case SupplierPaymentsCreate = 'billing.payments.create';
+    case SupplierReturnsCreate = 'billing.returns.create';
+    case SupplierReturnsDispatch = 'billing.returns.dispatch';
+    case VendorCreditsCreate = 'billing.credits.create';
+    case VendorCreditsApply = 'billing.credits.apply';
+    case SupplierSettlementsReverse = 'billing.settlements.reverse';
+    case BillingAttachmentsManage = 'billing.attachments.manage';
 }

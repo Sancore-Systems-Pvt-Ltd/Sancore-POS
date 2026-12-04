@@ -24,11 +24,17 @@ final class PartyStatement
         $entries = DB::table($entriesTable)->where($accountColumn, $accountId)
             ->whereDate('effective_date', '<=', $asOf)->orderBy('effective_date')->orderBy('id')->get();
         $entryIds = $entries->pluck('id');
-        $allocatedByDebit = $entryIds->isEmpty() ? collect() : DB::table($allocationsTable)
-            ->whereIn('debit_entry_id', $entryIds)->whereDate('effective_date', '<=', $asOf)
+        $debitAllocations = DB::table($allocationsTable)
+            ->whereIn('debit_entry_id', $entryIds)->whereDate('effective_date', '<=', $asOf);
+        $creditAllocations = DB::table($allocationsTable)
+            ->whereIn('credit_entry_id', $entryIds)->whereDate('effective_date', '<=', $asOf);
+        if ($type === 'supplier') {
+            $debitAllocations->whereNull('reversed_at');
+            $creditAllocations->whereNull('reversed_at');
+        }
+        $allocatedByDebit = $entryIds->isEmpty() ? collect() : $debitAllocations
             ->select('debit_entry_id')->selectRaw('SUM(amount_minor) as total')->groupBy('debit_entry_id')->pluck('total', 'debit_entry_id');
-        $allocatedByCredit = $entryIds->isEmpty() ? collect() : DB::table($allocationsTable)
-            ->whereIn('credit_entry_id', $entryIds)->whereDate('effective_date', '<=', $asOf)
+        $allocatedByCredit = $entryIds->isEmpty() ? collect() : $creditAllocations
             ->select('credit_entry_id')->selectRaw('SUM(amount_minor) as total')->groupBy('credit_entry_id')->pluck('total', 'credit_entry_id');
 
         $rows = $entries->map(function ($entry) use ($allocatedByDebit, $allocatedByCredit): array {
@@ -49,7 +55,9 @@ final class PartyStatement
         $debits = collect($rows)->where('direction', 'debit')->sum('amount_minor');
         $credits = collect($rows)->where('direction', 'credit')->sum('amount_minor');
         $balance = $type === 'customer' ? $debits - $credits : $credits - $debits;
-        $unusedCredits = collect($rows)->where('direction', 'credit')->sum('outstanding_minor');
+        $unusedCredits = collect($rows)
+            ->where('direction', $type === 'customer' ? 'credit' : 'debit')
+            ->sum('outstanding_minor');
 
         return [
             'account_type' => $type,

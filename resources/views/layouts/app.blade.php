@@ -29,6 +29,7 @@
             ['label' => 'Sales', 'route' => 'setup-sales.show', 'icon' => '▣', 'visible' => $user?->can('sales.setup.view')],
             ['label' => 'Catalogue', 'route' => 'catalogue.index', 'icon' => '▦', 'visible' => $user?->can('catalogue.view')],
             ['label' => 'Purchasing', 'route' => 'purchasing.index', 'icon' => '⇄', 'visible' => $user?->can('purchasing.view')],
+            ['label' => 'Supplier billing', 'route' => 'billing.index', 'icon' => '¤', 'visible' => $user?->can('billing.view')],
             ['label' => 'Pricing', 'route' => 'pricing.index', 'icon' => '◈', 'visible' => $user?->can('pricing.view')],
             ['label' => 'Customers & suppliers', 'route' => 'parties.index', 'icon' => '◎', 'visible' => $user?->can('parties.view')],
             ['label' => 'Approvals', 'route' => 'approvals.index', 'icon' => '✓', 'visible' => $user?->can('approvals.request') || $user?->can('approvals.decide')],

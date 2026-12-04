@@ -113,6 +113,11 @@ class IdentitySeeder extends Seeder
             PermissionCode::PurchaseOrdersCancel->value,
             PermissionCode::GoodsReceiptsOverageApprove->value,
             PermissionCode::GoodsReceiptsReverse->value,
+            PermissionCode::BillingView->value,
+            PermissionCode::SupplierBillsResolve->value,
+            PermissionCode::SupplierBillsPost->value,
+            PermissionCode::SupplierReturnsDispatch->value,
+            PermissionCode::SupplierSettlementsReverse->value,
         ]);
 
         $this->syncRole(RoleCode::Cashier, [
@@ -136,6 +141,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::PartiesCreditView->value,
             PermissionCode::PartiesStatementsView->value,
             PermissionCode::PurchasingView->value,
+            PermissionCode::BillingView->value,
         ]);
 
         $this->syncRole(RoleCode::InventoryOfficer, [
@@ -161,6 +167,15 @@ class IdentitySeeder extends Seeder
             PermissionCode::PartiesCreditManage->value,
             PermissionCode::PartiesStatementsView->value,
             PermissionCode::PricingView->value,
+            PermissionCode::BillingView->value,
+            PermissionCode::SupplierBillsCreate->value,
+            PermissionCode::SupplierBillsResolve->value,
+            PermissionCode::SupplierBillsPost->value,
+            PermissionCode::SupplierPaymentsCreate->value,
+            PermissionCode::VendorCreditsCreate->value,
+            PermissionCode::VendorCreditsApply->value,
+            PermissionCode::SupplierSettlementsReverse->value,
+            PermissionCode::BillingAttachmentsManage->value,
         ]);
 
         $this->syncRole(RoleCode::PurchasingOfficer, [
@@ -175,6 +190,9 @@ class IdentitySeeder extends Seeder
             PermissionCode::CatalogueView->value,
             PermissionCode::CataloguePurchasePricesView->value,
             PermissionCode::PartiesView->value,
+            PermissionCode::BillingView->value,
+            PermissionCode::SupplierBillsCreate->value,
+            PermissionCode::SupplierReturnsCreate->value,
         ]);
 
         $this->syncRole(RoleCode::ProtectedDataExporter, [
