@@ -298,9 +298,16 @@ Route::prefix('pos')->name('pos.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
         Route::get('/', [PosController::class, 'index'])->middleware('permission:pos.view')->name('index');
+        Route::get('/carts', [PosController::class, 'carts'])->middleware('permission:pos.cart.manage')->name('carts.index');
         Route::post('/carts', [PosController::class, 'hold'])->middleware('permission:pos.cart.manage')->name('carts.hold');
         Route::get('/carts/{cart}', [PosController::class, 'recall'])->middleware('permission:pos.cart.manage')->whereNumber('cart')->name('carts.recall');
+        Route::delete('/carts/{cart}', [PosController::class, 'discard'])->middleware('permission:pos.cart.manage')->whereNumber('cart')->name('carts.discard');
+        Route::post('/quote', [PosController::class, 'quote'])->middleware('permission:pos.view')->name('quote');
         Route::post('/complete', [PosController::class, 'complete'])->middleware('permission:pos.complete')->name('complete');
+        Route::get('/completions/{key}', [PosController::class, 'completion'])->middleware('permission:pos.complete')->whereUuid('key')->name('completions.show');
+        Route::get('/customers/{customer}/funds', [PosController::class, 'customerFunds'])->middleware('permission:pos.complete')->whereNumber('customer')->name('customers.funds');
+        Route::get('/credit-notes', [PosController::class, 'creditNote'])->middleware('permission:pos.complete')->name('credit-notes');
+        Route::post('/receipts/{invoice}/prints', [PosController::class, 'print'])->middleware('permission:receipts.print')->whereNumber('invoice')->name('receipts.print');
         Route::get('/receipts/{invoice}', [PosController::class, 'receipt'])->middleware('permission:receipts.print')->whereNumber('invoice')->name('receipts.show');
     });
 

@@ -5,6 +5,7 @@ namespace App\Domain\Returns\Actions;
 use App\Domain\Costing\Services\FifoCosting;
 use App\Domain\Inventory\Services\InventoryLedger;
 use App\Domain\Parties\Services\AccountLedger;
+use App\Domain\Payments\Services\CustomerFunds;
 use App\Domain\Pricing\Services\ExactMath;
 use App\Domain\Sales\Services\AllocateSalesNumber;
 use App\Models\User;
@@ -221,19 +222,69 @@ final class CustomerReturnService
         }, 3);
     }
 
-    public function linkExchange(int $returnId, int $replacementInvoiceId): int
+    public function linkExchange(User $actor, int $returnId, int $replacementInvoiceId): int
     {
-        $return = DB::table('customer_returns')->where('id', $returnId)->first();
-        $replacement = DB::table('sales_invoices')->where('id', $replacementInvoiceId)->first();
-        $credit = DB::table('credit_notes')->where('customer_return_id', $returnId)->first();
-        if ($return === null || $replacement === null || $credit === null) {
-            throw new BusinessRuleException('The exchange requires a completed return, credit, and replacement sale.', 'invalid_exchange');
-        }
+        return DB::transaction(function () use ($actor, $returnId, $replacementInvoiceId): int {
+            $return = DB::table('customer_returns')->where('id', $returnId)->lockForUpdate()->first();
+            $replacement = DB::table('sales_invoices')->where('id', $replacementInvoiceId)->where('status', 'posted')->first();
+            $credit = DB::table('credit_notes')->where('customer_return_id', $returnId)->first();
+            if ($return === null || $replacement === null || $credit === null) {
+                throw new BusinessRuleException('The exchange requires a completed return, credit, and replacement sale.', 'invalid_exchange');
+            }
+            if ($credit->customer_id !== null && (int) $credit->customer_id !== (int) $replacement->customer_id) {
+                throw new BusinessRuleException('The replacement sale must be for the same customer as the return.', 'invalid_exchange');
+            }
+            if (DB::table('sales_exchanges')->where('customer_return_id', $returnId)->exists()) {
+                throw new BusinessRuleException('This return is already linked to an exchange.', 'exchange_already_linked');
+            }
+            $id = DB::table('sales_exchanges')->insertGetId([
+                'customer_return_id' => $returnId, 'replacement_invoice_id' => $replacementInvoiceId,
+                'difference_minor' => (int) $replacement->total_minor - (int) $credit->amount_minor, 'created_at' => now(),
+            ]);
+            $this->audit->record($actor->id, 'RET', 'exchange_linked', 'sales_exchange', $id, [
+                'customer_return_id' => $returnId, 'replacement_invoice_id' => $replacementInvoiceId,
+            ]);
 
-        return DB::table('sales_exchanges')->insertGetId([
-            'customer_return_id' => $returnId, 'replacement_invoice_id' => $replacementInvoiceId,
-            'difference_minor' => (int) $replacement->total_minor - (int) $credit->amount_minor, 'created_at' => now(),
-        ]);
+            return $id;
+        }, 3);
+    }
+
+    /**
+     * Applies available credit-note value to an invoice of the same customer (FR-RET-06).
+     * Named-customer credits allocate against the invoice receivable; walk-in credits are
+     * recorded as a use against the counter sale they settle.
+     */
+    public function applyCreditToInvoice(User $actor, int $creditId, int $invoiceId, int $amountMinor): int
+    {
+        return DB::transaction(function () use ($actor, $creditId, $invoiceId, $amountMinor): int {
+            $credit = DB::table('credit_notes')->where('id', $creditId)->where('status', 'posted')->lockForUpdate()->first();
+            $invoice = DB::table('sales_invoices')->where('id', $invoiceId)->where('status', 'posted')->lockForUpdate()->first();
+            if ($credit === null || $invoice === null) {
+                throw new BusinessRuleException('Choose a posted credit note and invoice.', 'invalid_credit_application');
+            }
+            if ((int) $credit->customer_id !== (int) $invoice->customer_id) {
+                throw new BusinessRuleException('A credit note can only be used for the same customer.', 'credit_customer_mismatch');
+            }
+            if ($amountMinor < 1 || $amountMinor > app(CustomerFunds::class)->creditAvailable($creditId)) {
+                throw new BusinessRuleException('The amount exceeds the credit still available.', 'credit_exceeds_available');
+            }
+            if ($invoice->receivable_entry_id !== null) {
+                $sourceId = $this->ledger->allocateReceivable($actor, (int) $invoice->receivable_entry_id, (int) $credit->receivable_entry_id, $amountMinor, now()->toDateString());
+                $useType = 'invoice';
+            } else {
+                $sourceId = (int) $invoice->id;
+                $useType = 'sale';
+            }
+            $useId = DB::table('credit_note_uses')->insertGetId([
+                'credit_note_id' => $creditId, 'use_type' => $useType, 'source_id' => $sourceId,
+                'amount_minor' => $amountMinor, 'created_at' => now(),
+            ]);
+            $this->audit->record($actor->id, 'RET', 'credit_note_applied', 'credit_note', $creditId, [
+                'sales_invoice_id' => $invoiceId, 'amount_minor' => $amountMinor, 'use_id' => $useId,
+            ]);
+
+            return $useId;
+        }, 3);
     }
 
     private function entryOutstanding(int $entryId, string $side): int

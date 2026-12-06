@@ -78,8 +78,12 @@ final class InventoryLedger
     public function dispatch(User $actor, int $fulfillmentLineId, int $locationId, int $variantId, int $quantity, array $serialHoldingIds = [], ?int $orderLineId = null): int
     {
         $this->lockVariant($locationId, $variantId);
-        if ($quantity < 1 || $this->balance($locationId, $variantId) < $quantity) {
-            throw new BusinessRuleException('There is not enough sellable stock to dispatch this quantity.', 'insufficient_stock');
+        // Stock reserved for other orders is not free (BR-03): only unreserved stock plus this
+        // order line's own remaining reservation may be dispatched.
+        $ownReservation = $orderLineId === null ? 0 : $this->remainingReservation($orderLineId);
+        if ($quantity < 1 || $this->balance($locationId, $variantId) < $quantity
+            || $this->available($locationId, $variantId) + $ownReservation < $quantity) {
+            throw new BusinessRuleException('There is not enough available stock to dispatch this quantity. Reserved stock belongs to customer orders.', 'insufficient_stock');
         }
         $variant = DB::table('item_variants')->where('id', $variantId)->first();
         if ($variant === null || ! $variant->active) {
@@ -188,6 +192,16 @@ final class InventoryLedger
         $this->audit->record($actor->id, 'INV', 'stock_condition_moved', 'item_variant', $variantId, [
             'from' => $from, 'to' => $to, 'quantity' => ExactMath::formatQuantity($quantity), 'reason' => $reason,
         ]);
+    }
+
+    public function remainingReservation(int $orderLineId): int
+    {
+        $reservation = DB::table('stock_reservations')->where('sales_order_line_id', $orderLineId)->where('status', 'active')->first();
+
+        return $reservation === null ? 0 : max(0,
+            ExactMath::parseQuantity((string) $reservation->quantity)
+            - ExactMath::parseQuantity((string) $reservation->consumed_quantity)
+            - ExactMath::parseQuantity((string) $reservation->released_quantity));
     }
 
     private function lockVariant(int $locationId, int $variantId): void

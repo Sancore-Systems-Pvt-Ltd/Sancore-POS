@@ -62,6 +62,6 @@ final class CustomerReturnController extends Controller
     {
         $data = $request->validate(['replacement_invoice_id' => ['required', 'integer', 'exists:sales_invoices,id']]);
 
-        return response()->json(['data' => ['exchange_id' => $returns->linkExchange($return, $data['replacement_invoice_id'])]], 201);
+        return response()->json(['data' => ['exchange_id' => $returns->linkExchange($request->user(), $return, $data['replacement_invoice_id'])]], 201);
     }
 }
