@@ -103,4 +103,37 @@ enum PermissionCode: string
     case VendorCreditsApply = 'billing.credits.apply';
     case SupplierSettlementsReverse = 'billing.settlements.reverse';
     case BillingAttachmentsManage = 'billing.attachments.manage';
+
+    case PosView = 'pos.view';
+    case PosCartManage = 'pos.cart.manage';
+    case PosComplete = 'pos.complete';
+
+    case SalesView = 'sales.view';
+    case SalesOrdersManage = 'sales.orders.manage';
+    case SalesInvoicesPost = 'sales.invoices.post';
+    case SalesDispatchPost = 'sales.dispatch.post';
+
+    case PaymentsView = 'payments.view';
+    case CustomerPaymentsCreate = 'payments.customer.create';
+    case CustomerPaymentsAllocate = 'payments.customer.allocate';
+    case CustomerPaymentsReverse = 'payments.customer.reverse';
+
+    case ReturnsView = 'returns.view';
+    case ReturnsManage = 'returns.manage';
+    case ReturnsApprove = 'returns.approve';
+    case ReturnsReceive = 'returns.receive';
+    case CreditsPost = 'returns.credits.post';
+
+    case SessionsView = 'sessions.view';
+    case SessionsOpen = 'sessions.open';
+    case SessionsClose = 'sessions.close';
+    case SessionsReconcile = 'sessions.reconcile';
+
+    case InventoryView = 'inventory.view';
+    case InventoryCountsManage = 'inventory.counts.manage';
+    case InventoryAdjustmentsPost = 'inventory.adjustments.post';
+    case InventoryConditionsMove = 'inventory.conditions.move';
+
+    case ValuationView = 'valuation.view';
+    case ValuationAdjust = 'valuation.adjust';
 }

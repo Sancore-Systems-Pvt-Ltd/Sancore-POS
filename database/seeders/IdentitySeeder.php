@@ -118,6 +118,34 @@ class IdentitySeeder extends Seeder
             PermissionCode::SupplierBillsPost->value,
             PermissionCode::SupplierReturnsDispatch->value,
             PermissionCode::SupplierSettlementsReverse->value,
+            PermissionCode::PosView->value,
+            PermissionCode::PosCartManage->value,
+            PermissionCode::PosComplete->value,
+            PermissionCode::SalesView->value,
+            PermissionCode::SalesOrdersManage->value,
+            PermissionCode::SalesInvoicesPost->value,
+            PermissionCode::SalesDispatchPost->value,
+            PermissionCode::PaymentsView->value,
+            PermissionCode::CustomerPaymentsCreate->value,
+            PermissionCode::CustomerPaymentsAllocate->value,
+            PermissionCode::CustomerPaymentsReverse->value,
+            PermissionCode::ReturnsView->value,
+            PermissionCode::ReturnsManage->value,
+            PermissionCode::ReturnsApprove->value,
+            PermissionCode::ReturnsReceive->value,
+            PermissionCode::CreditsPost->value,
+            PermissionCode::RefundsProcess->value,
+            PermissionCode::CashMovementsManage->value,
+            PermissionCode::SessionsView->value,
+            PermissionCode::SessionsOpen->value,
+            PermissionCode::SessionsClose->value,
+            PermissionCode::SessionsReconcile->value,
+            PermissionCode::InventoryView->value,
+            PermissionCode::InventoryCountsManage->value,
+            PermissionCode::InventoryAdjustmentsPost->value,
+            PermissionCode::InventoryConditionsMove->value,
+            PermissionCode::ValuationView->value,
+            PermissionCode::ValuationAdjust->value,
         ]);
 
         $this->syncRole(RoleCode::Cashier, [
@@ -128,6 +156,14 @@ class IdentitySeeder extends Seeder
             PermissionCode::PricingView->value,
             PermissionCode::PartiesView->value,
             PermissionCode::PartiesStatementsView->value,
+            PermissionCode::PosView->value,
+            PermissionCode::PosCartManage->value,
+            PermissionCode::PosComplete->value,
+            PermissionCode::PaymentsView->value,
+            PermissionCode::CustomerPaymentsCreate->value,
+            PermissionCode::SessionsView->value,
+            PermissionCode::SessionsOpen->value,
+            PermissionCode::SessionsClose->value,
         ]);
 
         $this->syncRole(RoleCode::Auditor, [
@@ -142,6 +178,12 @@ class IdentitySeeder extends Seeder
             PermissionCode::PartiesStatementsView->value,
             PermissionCode::PurchasingView->value,
             PermissionCode::BillingView->value,
+            PermissionCode::SalesView->value,
+            PermissionCode::PaymentsView->value,
+            PermissionCode::ReturnsView->value,
+            PermissionCode::SessionsView->value,
+            PermissionCode::InventoryView->value,
+            PermissionCode::ValuationView->value,
         ]);
 
         $this->syncRole(RoleCode::InventoryOfficer, [
@@ -156,6 +198,12 @@ class IdentitySeeder extends Seeder
             PermissionCode::GoodsReceiptsCreate->value,
             PermissionCode::GoodsReceiptsStandaloneCreate->value,
             PermissionCode::GoodsReceiptsPost->value,
+            PermissionCode::ReturnsView->value,
+            PermissionCode::ReturnsReceive->value,
+            PermissionCode::InventoryView->value,
+            PermissionCode::InventoryCountsManage->value,
+            PermissionCode::InventoryConditionsMove->value,
+            PermissionCode::ValuationView->value,
         ]);
 
         $this->syncRole(RoleCode::AccountsOfficer, [
@@ -176,6 +224,17 @@ class IdentitySeeder extends Seeder
             PermissionCode::VendorCreditsApply->value,
             PermissionCode::SupplierSettlementsReverse->value,
             PermissionCode::BillingAttachmentsManage->value,
+            PermissionCode::SalesView->value,
+            PermissionCode::SalesOrdersManage->value,
+            PermissionCode::SalesInvoicesPost->value,
+            PermissionCode::PaymentsView->value,
+            PermissionCode::CustomerPaymentsCreate->value,
+            PermissionCode::CustomerPaymentsAllocate->value,
+            PermissionCode::CustomerPaymentsReverse->value,
+            PermissionCode::ReturnsView->value,
+            PermissionCode::CreditsPost->value,
+            PermissionCode::ValuationView->value,
+            PermissionCode::ValuationAdjust->value,
         ]);
 
         $this->syncRole(RoleCode::PurchasingOfficer, [

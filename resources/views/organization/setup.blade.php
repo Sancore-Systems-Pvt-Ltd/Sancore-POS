@@ -33,36 +33,28 @@
         'return_window_days' => ['Return window in days', 'number', true, 'Enter the number of days after a purchase that returns are allowed.'],
         'approval_threshold_minor' => ['Approval threshold in minor currency units', 'number', true, 'Enter the approval threshold in the smallest unit of your base currency.'],
     ];
-    $fieldClass = 'mt-1 block w-full rounded border border-gray-400 bg-white p-2';
-    $panelClass = 'rounded-lg border border-gray-200 bg-white p-5';
-    $buttonClass = 'rounded bg-gray-900 px-4 py-2 text-white';
+    $fieldClass = 'app-input';
+    $panelClass = 'app-panel scroll-mt-24 p-5 sm:p-6';
+    $buttonClass = 'app-button-primary';
 @endphp
 
-<div class="mx-auto max-w-5xl space-y-8 px-6 py-8">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-3xl font-bold">Business setup</h1>
-        <div class="flex flex-wrap items-center gap-4">
-            @can('catalogue.view')
-                <a href="{{ route('catalogue.index') }}" class="underline">Catalogue</a>
-            @endcan
-            @can('identity.users.view')
-                <a href="{{ route('identity.index') }}" class="underline">Staff and access</a>
-            @endcan
-            @if (auth()->user()->can('approvals.request') || auth()->user()->can('approvals.decide'))
-                <a href="{{ route('approvals.index') }}" class="underline">Approvals</a>
-            @endif
-            <form method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button class="rounded border border-gray-400 bg-white px-4 py-2 hover:bg-gray-50">Sign out</button>
-            </form>
-        </div>
-    </div>
-    @if (session('status'))
-        <p role="status">{{ session('status') }}</p>
-    @endif
+<div class="app-page space-y-6">
+    <header class="app-page-header">
+        <div><p class="app-eyebrow">Settings</p><h1 class="app-page-title">Business setup</h1><p class="app-page-description">Configure the business once, then keep daily operational screens focused on selling, stock and cash.</p></div>
+        <a href="{{ route('home') }}" class="app-button-secondary">Back to overview</a>
+    </header>
 
-    <section class="{{ $panelClass }}">
-        <h2 class="mb-4 text-xl font-semibold">Business settings</h2>
+    <nav aria-label="Business setup sections" class="sticky top-16 z-20 flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
+        @foreach([
+            ['business', 'Business'], ['locations', 'Locations'], ['registers', 'Registers'],
+            ['staff-assignments', 'Staff'], ['tenders', 'Payments'], ['setup-readiness', 'Readiness'],
+        ] as [$anchor, $label])
+            <a href="#{{ $anchor }}" class="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">{{ $label }}</a>
+        @endforeach
+    </nav>
+
+    <section id="business" class="{{ $panelClass }}">
+        <div class="mb-5"><p class="app-eyebrow">Profile & defaults</p><h2 class="app-section-title">Business details</h2><p class="app-help">Used across documents, pricing, reporting and inventory.</p></div>
         <form method="POST" action="{{ route('organization.settings') }}"
               enctype="multipart/form-data" class="space-y-4">
             @csrf
@@ -100,13 +92,13 @@
                            accept="image/jpeg,image/png,image/webp" class="{{ $fieldClass }}">
                 </x-setup-field>
             </div>
-            <p class="text-sm text-gray-700">Stock valuation uses first in, first out (FIFO).</p>
+            <p class="app-help">Stock valuation uses first in, first out (FIFO).</p>
             <button class="{{ $buttonClass }}">Save settings</button>
         </form>
     </section>
 
-    <section class="{{ $panelClass }}">
-        <h2 class="mb-4 text-xl font-semibold">Locations</h2>
+    <section id="locations" class="{{ $panelClass }}">
+        <div class="mb-5"><p class="app-eyebrow">Organisation</p><h2 class="app-section-title">Locations</h2><p class="app-help">Stores, warehouses and other places where stock is held.</p></div>
         @foreach ($locations->concat([null]) as $location)
             @php
                 $form = 'location-' . ($location?->id ?? 'new');
@@ -142,8 +134,8 @@
         @endforeach
     </section>
 
-    <section class="{{ $panelClass }}">
-        <h2 class="mb-4 text-xl font-semibold">Registers</h2>
+    <section id="registers" class="{{ $panelClass }}">
+        <div class="mb-5"><p class="app-eyebrow">Checkout</p><h2 class="app-section-title">Registers</h2><p class="app-help">Numbering, receipts and checkout availability for each counter.</p></div>
         @if ($locations->isEmpty())
             <p>Add a location to create a register.</p>
         @else
@@ -209,7 +201,7 @@
 
     @can('identity.scopes.assign')
     <section id="staff-assignments" class="{{ $panelClass }}">
-        <h2 class="mb-2 text-xl font-semibold">Staff assignments</h2>
+        <div class="mb-4"><p class="app-eyebrow">Access scope</p><h2 class="app-section-title">Staff assignments</h2></div>
         @if ($staff->isEmpty() || $locations->isEmpty())
             <p>Add a location and an existing staff account to create an assignment.</p>
         @else
@@ -235,7 +227,7 @@
     @include('organization.tenders')
 
     <section id="setup-readiness" class="{{ $panelClass }}">
-        <h2 class="mb-4 text-xl font-semibold">Setup readiness</h2>
+        <div class="mb-4"><p class="app-eyebrow">Launch checklist</p><h2 class="app-section-title">Setup readiness</h2></div>
         <ul class="list-disc space-y-1 pl-5">
             <li>Business settings — {{ $settings->business_name ? 'Saved' : 'Pending' }}</li>
             <li>Active register at an active location — {{ $hasActiveRegister ? 'Configured' : 'Pending' }}</li>
@@ -292,8 +284,8 @@
         @endif
     </section>
 
-    <section class="{{ $panelClass }}">
-        <h2 class="mb-4 text-xl font-semibold">Recent setup activity</h2>
+    <section id="activity" class="{{ $panelClass }}">
+        <div class="mb-4"><p class="app-eyebrow">Audit</p><h2 class="app-section-title">Recent setup activity</h2></div>
         @if ($auditEvents->isEmpty())
             <p>No setup activity has been recorded yet.</p>
         @else

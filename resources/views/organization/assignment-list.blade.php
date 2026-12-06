@@ -1,5 +1,5 @@
 <div>
-    <h3 class="font-semibold">{{ $label }} assignments</h3>
+    <h3 class="font-bold text-slate-900">{{ $label }} assignments</h3>
     @if ($targets->isEmpty())
         <p class="mt-2 text-sm text-gray-700">Add a register to assign staff to it.</p>
     @else
@@ -30,7 +30,7 @@
             </x-setup-field>
             <button class="{{ $buttonClass }} justify-self-start">Assign {{ strtolower($label) }}</button>
         </form>
-        <ul class="mt-4 divide-y divide-gray-200">
+        <ul class="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
             @foreach ($assignments as $assignment)
                 <li class="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span class="text-sm">{{ $staff->get($assignment->user_id)?->name }} — {{ $targets->get($assignment->{$targetField})?->name }}</span>
@@ -39,7 +39,7 @@
                         @method('DELETE')
                         <input type="hidden" name="user_id" value="{{ $assignment->user_id }}">
                         <input type="hidden" name="{{ $targetField }}" value="{{ $assignment->{$targetField} }}">
-                        <button class="rounded border border-gray-400 px-3 py-1 text-sm hover:bg-gray-50"
+                        <button class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                                 aria-label="Remove {{ $staff->get($assignment->user_id)?->name }} from {{ $targets->get($assignment->{$targetField})?->name }}">Remove</button>
                     </form>
                 </li>

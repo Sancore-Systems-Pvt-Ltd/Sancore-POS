@@ -9,8 +9,8 @@
 @section('content')
 @php
     $container = 'mx-auto w-full max-w-[84rem] px-6 sm:px-10 lg:px-14';
-    $primary = 'inline-flex min-h-12 items-center justify-center rounded-md bg-orange-700 px-5 py-3 font-semibold text-white transition-colors hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-700';
-    $outline = 'inline-flex min-h-12 items-center justify-center rounded-md border border-stone-400 px-5 py-3 font-semibold text-stone-950 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-700';
+    $primary = 'inline-flex min-h-12 items-center justify-center rounded-md bg-blue-700 px-5 py-3 font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700';
+    $outline = 'inline-flex min-h-12 items-center justify-center rounded-md border border-stone-400 px-5 py-3 font-semibold text-stone-950 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700';
     $salesEmail = 'support@sancoresystems.com';
     if (auth()->user()?->can('purchasing.view')) {
         $accountUrl = route('purchasing.index');
@@ -47,13 +47,13 @@
     <header class="border-b border-stone-200 bg-white">
         <div class="{{ $container }} flex min-h-20 flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
             <a href="{{ url('/') }}" class="flex items-center gap-3 text-lg font-bold tracking-tight">
-                <span aria-hidden="true" class="grid size-9 place-items-center rounded-md bg-orange-700 text-base text-white">S</span>
+                <span aria-hidden="true" class="grid size-9 place-items-center rounded-md bg-blue-700 text-base text-white">S</span>
                 SanCore POS
             </a>
             <nav aria-label="Main navigation" class="order-last flex w-full gap-6 border-t border-stone-100 pt-3 text-sm font-semibold sm:order-none sm:w-auto sm:border-0 sm:pt-0">
-                <a href="#features" class="hover:text-orange-800">Features</a>
-                <a href="#plans" class="hover:text-orange-800">Plans</a>
-                <a href="#faq" class="hover:text-orange-800">FAQ</a>
+                <a href="#features" class="hover:text-blue-800">Features</a>
+                <a href="#plans" class="hover:text-blue-800">Plans</a>
+                <a href="#faq" class="hover:text-blue-800">FAQ</a>
             </nav>
             <a href="{{ $accountUrl }}" class="rounded-md border border-stone-300 px-4 py-2 text-sm font-semibold hover:bg-stone-100">{{ $accountLabel }}</a>
         </div>
@@ -61,7 +61,7 @@
 
     <section class="{{ $container }} grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-[0.9fr_1.1fr] lg:gap-14 lg:py-20">
         <div>
-            <p class="mb-4 text-sm font-bold tracking-widest text-orange-800 uppercase">Retail point of sale</p>
+            <p class="mb-4 text-sm font-bold tracking-widest text-blue-800 uppercase">Retail point of sale</p>
             <h1 class="max-w-xl text-5xl leading-[1.02] font-black tracking-[-0.055em] sm:text-6xl xl:text-7xl">
                 From the checkout to the stockroom.
             </h1>
@@ -81,7 +81,7 @@
 
     <section id="features" aria-labelledby="features-heading" class="scroll-mt-8 bg-stone-950 text-white">
         <div class="{{ $container }} py-14 sm:py-20">
-            <p class="text-sm font-bold tracking-widest text-orange-300 uppercase">Product roadmap</p>
+            <p class="text-sm font-bold tracking-widest text-blue-300 uppercase">Product roadmap</p>
             <h2 id="features-heading" class="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-5xl">What we’re building for retail</h2>
             <div class="mt-9 grid gap-6 md:grid-cols-3">
                 @foreach ($features as [$name, $description])
@@ -98,7 +98,7 @@
         <img src="{{ asset('images/retail-interior.webp') }}" alt="Inside a boutique with clothing on display"
              width="1050" height="850" loading="lazy" class="aspect-[1.55] w-full rounded-2xl bg-stone-200 object-cover">
         <div>
-            <p class="text-sm font-bold tracking-widest text-orange-800 uppercase">Available now</p>
+            <p class="text-sm font-bold tracking-widest text-blue-800 uppercase">Available now</p>
             <h2 id="setup-heading" class="mt-3 text-3xl font-bold tracking-tight sm:text-5xl">Set up your first store</h2>
             <p class="mt-5 max-w-lg text-lg leading-relaxed text-stone-700">Business setup is available to existing administrators. Add your business details, choose a currency and time zone, then create your locations and registers.</p>
             <a href="{{ $accountUrl }}" class="{{ $outline }} mt-6">{{ $accountLabel }}</a>
