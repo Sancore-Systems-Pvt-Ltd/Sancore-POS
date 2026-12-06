@@ -57,8 +57,12 @@ final class InventoryAcceptanceTest extends TestCase
         $this->assertDatabaseHas('stock_count_lines', [
             'id' => $line, 'book_quantity' => '20.000000', 'movement_after_snapshot' => '-1.000000', 'difference_quantity' => '-1.000000',
         ]);
-        $this->postJson("/inventory/counts/{$count}/post")->assertOk();
-        $this->postJson("/inventory/counts/{$count}/post")->assertOk();
+        $postingKey = (string) Str::uuid();
+        $this->postJson("/inventory/counts/{$count}/post", ['posting_key' => $postingKey])->assertOk();
+        // A retry with the same posting key is safe; any other repeat is refused.
+        $this->postJson("/inventory/counts/{$count}/post", ['posting_key' => $postingKey])->assertOk();
+        $this->postJson("/inventory/counts/{$count}/post", ['posting_key' => (string) Str::uuid()])
+            ->assertConflict()->assertJsonPath('code', 'stock_count_already_posted');
         $this->assertSame(1, DB::table('stock_adjustments')->where('stock_count_line_id', $line)->count());
         $this->assertDatabaseHas('stock_adjustments', ['stock_count_line_id' => $line, 'before_quantity' => '19.000000', 'after_quantity' => '18.000000']);
         $this->assertSame(18 * 1000000, app(InventoryLedger::class)->balance($f['location'], $f['mouse']));

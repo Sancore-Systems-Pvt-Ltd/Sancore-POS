@@ -118,12 +118,16 @@ final class StockCountService
         }, 3);
     }
 
-    public function post(User $actor, int $countId, array $unitCosts = []): void
+    public function post(User $actor, int $countId, array $unitCosts = [], ?string $postingKey = null): void
     {
-        DB::transaction(function () use ($actor, $countId, $unitCosts): void {
+        DB::transaction(function () use ($actor, $countId, $unitCosts, $postingKey): void {
             $count = DB::table('stock_counts')->where('id', $countId)->lockForUpdate()->first();
             if ($count?->status === 'posted') {
-                return;
+                // Retry-safe for the request that posted it; any other repeat is refused.
+                if ($postingKey !== null && $count->posting_key !== null && hash_equals((string) $count->posting_key, $postingKey)) {
+                    return;
+                }
+                throw new BusinessRuleException('This stock count has already been posted.', 'stock_count_already_posted');
             }
             if ($count === null || $count->status !== 'approved') {
                 throw new BusinessRuleException('Only an approved stock count can be posted.', 'stock_count_not_postable');
@@ -166,7 +170,7 @@ final class StockCountService
                 DB::table('stock_adjustments')->where('id', $adjustmentId)->update(['value_minor' => $value]);
                 $this->postSerialResolution($actor, $count, $line, $difference, $adjustmentId);
             }
-            DB::table('stock_counts')->where('id', $countId)->update(['status' => 'posted', 'updated_at' => now()]);
+            DB::table('stock_counts')->where('id', $countId)->update(['status' => 'posted', 'posting_key' => $postingKey, 'updated_at' => now()]);
             $this->audit->record($actor->id, 'INV', 'stock_count_posted', 'stock_count', $countId);
         }, 3);
     }

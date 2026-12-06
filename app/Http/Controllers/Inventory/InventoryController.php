@@ -161,9 +161,12 @@ final class InventoryController extends Controller
         $record = DB::table('stock_counts')->where('id', $count)->first();
         abort_if($record === null, 404);
         $this->authorizeLocation($request, (int) $record->location_id, PermissionCode::InventoryAdjustmentsPost, $authorization);
-        $data = $request->validate(['unit_costs' => ['sometimes', 'array'], 'unit_costs.*' => ['integer', 'min:0']]);
+        $data = $request->validate([
+            'unit_costs' => ['sometimes', 'array'], 'unit_costs.*' => ['integer', 'min:0'],
+            'posting_key' => ['nullable', 'uuid'],
+        ]);
 
-        return $this->operate($request, fn () => $counts->post($request->user(), $count, $data['unit_costs'] ?? []), 'Stock count posted.', redirect: route('inventory.counts.show', $count));
+        return $this->operate($request, fn () => $counts->post($request->user(), $count, $data['unit_costs'] ?? [], $data['posting_key'] ?? null), 'Stock count posted.', redirect: route('inventory.counts.show', $count));
     }
 
     public function moveCondition(Request $request, StockConditionService $conditions, AuthorizationService $authorization): JsonResponse|RedirectResponse

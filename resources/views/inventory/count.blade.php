@@ -56,7 +56,7 @@
     @if($count->status === 'approved')
         @can('inventory.adjustments.post')
         <form method="POST" action="{{ route('inventory.counts.post', $count->id) }}" data-confirm="Post one adjustment for each approved difference? This action is retry-safe.">
-            @csrf
+            @csrf<input type="hidden" name="posting_key" value="{{ Illuminate\Support\Str::uuid() }}">
             <button class="app-button-primary">Post adjustments</button>
         </form>
         @endcan
