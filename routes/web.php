@@ -346,10 +346,14 @@ Route::prefix('returns')->name('returns.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
         Route::get('/', [CustomerReturnController::class, 'index'])->middleware('permission:returns.view')->name('index');
+        Route::get('/create', [CustomerReturnController::class, 'create'])->middleware('permission:returns.manage')->name('create');
+        Route::get('/{return}', [CustomerReturnController::class, 'show'])->middleware('permission:returns.view')->whereNumber('return')->name('show');
         Route::post('/', [CustomerReturnController::class, 'store'])->middleware('permission:returns.manage')->name('store');
+        Route::post('/financial-credits', [CustomerReturnController::class, 'financialCredit'])->middleware('permission:returns.credits.post')->name('credits.financial');
         Route::post('/{return}/approve', [CustomerReturnController::class, 'approve'])->middleware('permission:returns.approve')->whereNumber('return')->name('approve');
         Route::post('/{return}/receive', [CustomerReturnController::class, 'receive'])->middleware('permission:returns.receive')->whereNumber('return')->name('receive');
         Route::post('/credits/{credit}/refund', [CustomerReturnController::class, 'refund'])->middleware('permission:refunds.process')->whereNumber('credit')->name('refund');
+        Route::post('/refunds/{refund}/status', [CustomerReturnController::class, 'refundStatus'])->middleware('permission:refunds.process')->whereNumber('refund')->name('refunds.status');
         Route::post('/{return}/exchange', [CustomerReturnController::class, 'exchange'])->middleware('permission:returns.manage')->whereNumber('return')->name('exchange');
     });
 

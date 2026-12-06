@@ -49,8 +49,11 @@ final class FifoCosting
         return $totalCost;
     }
 
-    public function restoreReturn(User $actor, int $returnLineId, int $invoiceLineId, int $quantity): int
+    public function restoreReturn(User $actor, int $returnLineId, int $invoiceLineId, int $quantity, string $condition = 'sellable'): int
     {
+        if (! in_array($condition, ['sellable', 'damaged', 'quarantined'], true)) {
+            throw new BusinessRuleException('The returned cost condition is invalid.', 'invalid_return_cost_condition');
+        }
         $allocations = DB::table('inventory_cost_allocations as allocation')
             ->join('sales_fulfillment_lines as line', 'line.id', '=', 'allocation.sales_fulfillment_line_id')
             ->where('line.sales_invoice_line_id', $invoiceLineId)
@@ -80,13 +83,16 @@ final class FifoCosting
             if ($layer === null) {
                 throw new BusinessRuleException('The original cost layer is unavailable.', 'return_cost_layer_missing');
             }
-            $next = ExactMath::parseQuantity((string) $layer->remaining_quantity) + $take;
-            DB::table($table)->where('id', $layer->id)->update([
-                'remaining_quantity' => ExactMath::formatQuantity($next), 'updated_at' => now(),
-            ]);
+            if ($condition === 'sellable') {
+                $next = ExactMath::parseQuantity((string) $layer->remaining_quantity) + $take;
+                DB::table($table)->where('id', $layer->id)->update([
+                    'remaining_quantity' => ExactMath::formatQuantity($next), 'updated_at' => now(),
+                ]);
+            }
             DB::table('return_cost_restorations')->insert([
                 'customer_return_line_id' => $returnLineId, 'inventory_cost_allocation_id' => $allocation->id,
-                'quantity' => ExactMath::formatQuantity($take), 'cost_minor' => $cost, 'created_at' => now(),
+                'quantity' => ExactMath::formatQuantity($take), 'cost_minor' => $cost,
+                'condition' => $condition, 'created_at' => now(),
             ]);
             $remaining -= $take;
             $totalCost += $cost;
@@ -95,7 +101,7 @@ final class FifoCosting
             throw new BusinessRuleException('The return exceeds the original dispatched cost allocation.', 'return_cost_exceeded');
         }
         $this->audit->record($actor->id, 'VAL', 'return_cost_restored', 'customer_return_line', $returnLineId, [
-            'quantity' => ExactMath::formatQuantity($quantity), 'cost_minor' => $totalCost,
+            'quantity' => ExactMath::formatQuantity($quantity), 'cost_minor' => $totalCost, 'condition' => $condition,
         ]);
 
         return $totalCost;
