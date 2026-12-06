@@ -38,6 +38,7 @@ enum PermissionCode: string
     case SalesApprove = 'sales.approve';
 
     case ReceiptsPrint = 'receipts.print';
+    case ReceiptsReprint = 'receipts.reprint';
 
     case ReportsView = 'reports.view';
     case ReportsExport = 'reports.export';
@@ -136,4 +137,5 @@ enum PermissionCode: string
 
     case ValuationView = 'valuation.view';
     case ValuationAdjust = 'valuation.adjust';
+    case ValuationPeriodsManage = 'valuation.periods.manage';
 }

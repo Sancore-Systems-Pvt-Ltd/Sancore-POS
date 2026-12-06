@@ -146,6 +146,13 @@ class IdentitySeeder extends Seeder
             PermissionCode::InventoryConditionsMove->value,
             PermissionCode::ValuationView->value,
             PermissionCode::ValuationAdjust->value,
+            PermissionCode::PricesOverride->value,
+            PermissionCode::DiscountsApply->value,
+            PermissionCode::CreditSalesPost->value,
+            PermissionCode::ApprovalsDecide->value,
+            PermissionCode::ReceiptsReprint->value,
+            PermissionCode::CostsView->value,
+            PermissionCode::MarginsView->value,
         ]);
 
         $this->syncRole(RoleCode::Cashier, [
@@ -164,6 +171,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::SessionsView->value,
             PermissionCode::SessionsOpen->value,
             PermissionCode::SessionsClose->value,
+            PermissionCode::ReceiptsReprint->value,
         ]);
 
         $this->syncRole(RoleCode::Auditor, [
@@ -235,6 +243,8 @@ class IdentitySeeder extends Seeder
             PermissionCode::CreditsPost->value,
             PermissionCode::ValuationView->value,
             PermissionCode::ValuationAdjust->value,
+            PermissionCode::ValuationPeriodsManage->value,
+            PermissionCode::CostsView->value,
         ]);
 
         $this->syncRole(RoleCode::PurchasingOfficer, [

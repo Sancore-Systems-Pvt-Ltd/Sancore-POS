@@ -50,6 +50,7 @@ class SetupRequest extends FormRequest
                 'rounding_increment_minor' => ['required', 'integer', 'between:1,10000'],
                 'return_window_days' => ['required', 'integer', 'between:0,3650'],
                 'approval_threshold_minor' => ['required', 'integer', 'between:0,1000000000000'],
+                'cash_variance_threshold_minor' => ['nullable', 'integer', 'between:0,1000000000000'],
             ],
             'organization.locations.store', 'organization.locations.update' => [
                 'code' => [

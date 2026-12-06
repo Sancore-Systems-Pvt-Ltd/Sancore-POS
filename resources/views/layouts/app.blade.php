@@ -62,7 +62,7 @@
 
 @if($user)
     <div class="min-h-screen lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside class="hidden border-r border-slate-800 bg-slate-950 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+        <aside class="app-shell-chrome hidden border-r border-slate-800 bg-slate-950 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
             <div class="border-b border-slate-800/80 px-5 py-5">
                 <a href="{{ route('home') }}" class="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-400">
                     <span class="grid size-10 place-items-center rounded-xl bg-blue-500 text-lg font-black shadow-lg shadow-blue-950/30">S</span>
@@ -119,7 +119,7 @@
         </aside>
 
         <div class="min-w-0">
-            <header class="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
+            <header class="app-shell-chrome sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
                 <div class="flex min-h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
                     <div class="flex min-w-0 items-center gap-3">
                         <details class="group/mobile relative lg:hidden">

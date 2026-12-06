@@ -340,7 +340,10 @@ Route::prefix('sessions')->name('sessions.')
     ->group(function () {
         Route::get('/', [CashSessionController::class, 'index'])->middleware('permission:sessions.view')->name('index');
         Route::post('/', [CashSessionController::class, 'open'])->middleware('permission:sessions.open')->name('open');
-        Route::post('/{session}/movements', [CashSessionController::class, 'movement'])->middleware('permission:cash_movements.manage')->whereNumber('session')->name('movements.store');
+        Route::get('/{session}', [CashSessionController::class, 'show'])->middleware('permission:sessions.view')->whereNumber('session')->name('show');
+        Route::get('/{session}/report', [CashSessionController::class, 'report'])->middleware('permission:sessions.view')->whereNumber('session')->name('report');
+        // The service allows the session cashier (with a consumed approval) or a cash manager; see CashSessionService::recordMovement.
+        Route::post('/{session}/movements', [CashSessionController::class, 'movement'])->middleware('permission:sessions.view')->whereNumber('session')->name('movements.store');
         Route::post('/{session}/count', [CashSessionController::class, 'count'])->middleware('permission:sessions.close')->whereNumber('session')->name('count');
         Route::post('/{session}/close', [CashSessionController::class, 'close'])->middleware('permission:sessions.close')->whereNumber('session')->name('close');
         Route::post('/{session}/reconcile', [CashSessionController::class, 'reconcile'])->middleware('permission:sessions.reconcile')->whereNumber('session')->name('reconcile');
