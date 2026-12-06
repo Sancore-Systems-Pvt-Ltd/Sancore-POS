@@ -18,10 +18,13 @@ return new class extends Migration
             $table->foreignId('received_by')->nullable()->after('damaged_serial_holding_ids')->constrained('users')->restrictOnDelete();
             $table->timestamp('received_at')->nullable()->after('received_by');
         });
-        Schema::table('return_cost_restorations', function (Blueprint $table) {
+        $keepsAllocationIndex = Schema::hasIndex('return_cost_restorations', 'return_cost_allocation_index');
+        Schema::table('return_cost_restorations', function (Blueprint $table) use ($keepsAllocationIndex) {
             $table->string('condition', 16)->default('sellable')->after('cost_minor');
             $table->index('customer_return_line_id', 'return_cost_return_line_index');
-            $table->index('inventory_cost_allocation_id', 'return_cost_allocation_index');
+            if (! $keepsAllocationIndex) {
+                $table->index('inventory_cost_allocation_id', 'return_cost_allocation_index');
+            }
         });
         Schema::table('return_cost_restorations', function (Blueprint $table) {
             $table->dropUnique('return_cost_once');
@@ -35,7 +38,8 @@ return new class extends Migration
             $table->dropUnique('return_cost_condition_once');
             $table->unique(['customer_return_line_id', 'inventory_cost_allocation_id'], 'return_cost_once');
             $table->dropIndex('return_cost_return_line_index');
-            $table->dropIndex('return_cost_allocation_index');
+            // return_cost_allocation_index is kept: MariaDB/MySQL removed the implicit foreign-key index
+            // on inventory_cost_allocation_id when it was added, so the foreign key now depends on it.
             $table->dropColumn('condition');
         });
         Schema::table('customer_return_lines', function (Blueprint $table) {

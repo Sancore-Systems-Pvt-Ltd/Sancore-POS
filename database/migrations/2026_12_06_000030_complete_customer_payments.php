@@ -14,9 +14,12 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('customer_payment_allocations', function (Blueprint $table) {
+        $keepsInvoiceIndex = Schema::hasIndex('customer_payment_allocations', 'customer_payment_allocations_invoice_index');
+        Schema::table('customer_payment_allocations', function (Blueprint $table) use ($keepsInvoiceIndex) {
             $table->index('customer_payment_id', 'customer_payment_allocations_payment_index');
-            $table->index('sales_invoice_id', 'customer_payment_allocations_invoice_index');
+            if (! $keepsInvoiceIndex) {
+                $table->index('sales_invoice_id', 'customer_payment_allocations_invoice_index');
+            }
         });
         Schema::table('customer_payment_allocations', function (Blueprint $table) {
             $table->dropUnique('customer_payment_invoice_once');
@@ -53,7 +56,7 @@ return new class extends Migration
             $table->dropColumn('reversal_reason');
             $table->unique(['customer_payment_id', 'sales_invoice_id'], 'customer_payment_invoice_once');
             $table->dropIndex('customer_payment_allocations_payment_index');
-            $table->dropIndex('customer_payment_allocations_invoice_index');
+            // customer_payment_allocations_invoice_index is kept: the sales_invoice_id foreign key now depends on it.
         });
     }
 };
