@@ -390,5 +390,12 @@ Route::prefix('valuation')->name('valuation.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
         Route::get('/', [ValuationController::class, 'index'])->middleware('permission:valuation.view')->name('index');
+        Route::get('/items/{variant}', [ValuationController::class, 'item'])->middleware('permission:valuation.view')->whereNumber('variant')->name('items.show');
+        Route::get('/layers/{type}/{layer}', [ValuationController::class, 'layer'])->middleware('permission:valuation.view')->whereIn('type', ['opening', 'receipt', 'adjustment'])->whereNumber('layer')->name('layers.show');
+        Route::get('/reconciliation', [ValuationController::class, 'reconciliation'])->middleware('permission:valuation.view')->name('reconciliation');
+        Route::get('/provisional', [ValuationController::class, 'provisional'])->middleware('permission:valuation.view')->name('provisional');
         Route::post('/layers/{layer}/adjust', [ValuationController::class, 'adjust'])->middleware('permission:valuation.adjust')->whereNumber('layer')->name('adjust');
+        Route::get('/periods', [ValuationController::class, 'periods'])->middleware('permission:valuation.periods.manage')->name('periods.index');
+        Route::post('/periods', [ValuationController::class, 'storePeriod'])->middleware('permission:valuation.periods.manage')->name('periods.store');
+        Route::post('/periods/{period}/close', [ValuationController::class, 'closePeriod'])->middleware('permission:valuation.periods.manage')->whereNumber('period')->name('periods.close');
     });

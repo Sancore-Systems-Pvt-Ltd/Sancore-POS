@@ -3,6 +3,7 @@
 namespace App\Domain\Inventory\Actions;
 
 use App\Domain\Costing\Services\FifoCosting;
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\ApprovalService;
 use App\Domain\Inventory\Services\InventoryLedger;
@@ -21,6 +22,7 @@ final class StockConditionService
         private readonly AllocateSalesNumber $numbers,
         private readonly ApprovalService $approvals,
         private readonly OperationsAudit $audit,
+        private readonly PeriodGuard $periods,
     ) {}
 
     public function post(User $actor, array $data): int
@@ -31,6 +33,7 @@ final class StockConditionService
                 return (int) $existing->id;
             }
             $locationId = (int) $data['location_id'];
+            $this->periods->assertOpen(now()->toDateString());
             $variantId = (int) $data['item_variant_id'];
             $quantity = ExactMath::parseQuantity((string) $data['quantity']);
             $action = (string) $data['action'];
@@ -112,11 +115,10 @@ final class StockConditionService
                     'value_minor' => -$value, 'reason' => trim((string) $data['reason']),
                     'approved_by' => $actor->id, 'posted_by' => $actor->id, 'posted_at' => now(),
                 ]);
-                if ($from === 'sellable') {
-                    $cost = $this->costing->postStockAdjustment($actor, $adjustmentId, $locationId, $variantId, -$quantity, $unitCost, now()->toDateString());
-                    DB::table('stock_adjustments')->where('id', $adjustmentId)->update(['value_minor' => $cost]);
-                    DB::table('stock_condition_changes')->where('id', $changeId)->update(['value_minor' => $cost]);
-                }
+                // FIFO layers back stock in every condition, so a write-off releases cost whatever the source condition.
+                $cost = $this->costing->postStockAdjustment($actor, $adjustmentId, $locationId, $variantId, -$quantity, $unitCost, now()->toDateString());
+                DB::table('stock_adjustments')->where('id', $adjustmentId)->update(['value_minor' => $cost]);
+                DB::table('stock_condition_changes')->where('id', $changeId)->update(['value_minor' => $cost]);
                 DB::table('stock_condition_changes')->where('id', $changeId)->update(['stock_adjustment_id' => $adjustmentId]);
             }
             foreach ($serialIds as $holdingId) {
