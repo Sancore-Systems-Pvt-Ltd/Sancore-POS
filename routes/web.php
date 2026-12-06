@@ -337,6 +337,9 @@ Route::prefix('payments')->name('payments.')
         Route::post('/', [CustomerPaymentController::class, 'store'])->middleware('permission:payments.customer.create')->name('store');
         Route::post('/{payment}/allocate', [CustomerPaymentController::class, 'allocate'])->middleware('permission:payments.customer.allocate')->whereNumber('payment')->name('allocate');
         Route::post('/{payment}/reverse', [CustomerPaymentController::class, 'reverse'])->middleware('permission:payments.customer.reverse')->whereNumber('payment')->name('reverse');
+        Route::get('/create', [CustomerPaymentController::class, 'create'])->middleware('permission:payments.customer.create')->name('create');
+        Route::get('/{payment}', [CustomerPaymentController::class, 'show'])->middleware('permission:payments.view')->whereNumber('payment')->name('show');
+        Route::post('/allocations/{allocation}/unapply', [CustomerPaymentController::class, 'unapply'])->middleware('permission:payments.customer.allocate')->whereNumber('allocation')->name('allocations.unapply');
     });
 
 Route::prefix('returns')->name('returns.')
