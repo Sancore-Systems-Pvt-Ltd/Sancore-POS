@@ -375,6 +375,10 @@ Route::prefix('inventory')->name('inventory.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
         Route::get('/', [InventoryController::class, 'index'])->middleware('permission:inventory.view')->name('index');
+        Route::get('/items/{variant}', [InventoryController::class, 'item'])->middleware('permission:inventory.view')->whereNumber('variant')->name('items.show');
+        Route::get('/movements/{movement}', [InventoryController::class, 'movement'])->middleware('permission:inventory.view')->whereNumber('movement')->name('movements.show');
+        Route::get('/serials/{holding}', [InventoryController::class, 'serial'])->middleware('permission:inventory.view')->whereNumber('holding')->name('serials.show');
+        Route::get('/counts/{count}', [InventoryController::class, 'count'])->middleware('permission:inventory.view')->whereNumber('count')->name('counts.show');
         Route::post('/counts', [InventoryController::class, 'createCount'])->middleware('permission:inventory.counts.manage')->name('counts.store');
         Route::put('/counts/{count}', [InventoryController::class, 'enterCount'])->middleware('permission:inventory.counts.manage')->whereNumber('count')->name('counts.update');
         Route::post('/counts/{count}/approve', [InventoryController::class, 'approveCount'])->middleware('permission:inventory.adjustments.post')->whereNumber('count')->name('counts.approve');
