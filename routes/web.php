@@ -320,6 +320,14 @@ Route::prefix('sales')->name('sales.')
         Route::post('/orders/{order}/invoice', [SalesController::class, 'invoice'])->middleware('permission:sales.invoices.post')->whereNumber('order')->name('orders.invoice');
         Route::post('/dispatches', [SalesController::class, 'dispatch'])->middleware('permission:sales.dispatch.post')->name('dispatches.store');
         Route::post('/orders/{order}/cancel', [SalesController::class, 'cancel'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.cancel');
+        Route::get('/orders/create', [SalesController::class, 'create'])->middleware('permission:sales.orders.manage')->name('orders.create');
+        Route::get('/orders/{order}', [SalesController::class, 'show'])->middleware('permission:sales.view')->whereNumber('order')->name('orders.show');
+        Route::get('/orders/{order}/edit', [SalesController::class, 'edit'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.edit');
+        Route::put('/orders/{order}', [SalesController::class, 'updateOrder'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.update');
+        Route::post('/orders/{order}/reserve', [SalesController::class, 'reserve'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.reserve');
+        Route::post('/orders/{order}/pack', [SalesController::class, 'pack'])->middleware('permission:sales.dispatch.post')->whereNumber('order')->name('orders.pack');
+        Route::post('/fulfillments/{fulfillment}/delivery', [SalesController::class, 'delivery'])->middleware('permission:sales.dispatch.post')->whereNumber('fulfillment')->name('fulfillments.delivery');
+        Route::get('/fulfillment-attachments/{attachment}', [SalesController::class, 'attachment'])->middleware('permission:sales.view')->whereNumber('attachment')->name('fulfillments.attachments.show');
     });
 
 Route::prefix('payments')->name('payments.')

@@ -194,6 +194,25 @@ final class InventoryLedger
         ]);
     }
 
+    /** Adds up to $additional reserved quantity from what is available now; returns the amount added. */
+    public function increaseReservation(User $actor, int $locationId, int $variantId, int $orderLineId, int $additional): int
+    {
+        $this->lockVariant($locationId, $variantId);
+        $reservation = DB::table('stock_reservations')->where('sales_order_line_id', $orderLineId)->lockForUpdate()->first();
+        if ($reservation === null) {
+            return $this->reserve($actor, $locationId, $variantId, $orderLineId, $additional);
+        }
+        $extra = min($additional, $this->available($locationId, $variantId));
+        if ($extra > 0) {
+            DB::table('stock_reservations')->where('id', $reservation->id)->update([
+                'quantity' => ExactMath::formatQuantity(ExactMath::parseQuantity((string) $reservation->quantity) + $extra),
+                'status' => 'active', 'updated_at' => now(),
+            ]);
+        }
+
+        return max(0, $extra);
+    }
+
     public function remainingReservation(int $orderLineId): int
     {
         $reservation = DB::table('stock_reservations')->where('sales_order_line_id', $orderLineId)->where('status', 'active')->first();
