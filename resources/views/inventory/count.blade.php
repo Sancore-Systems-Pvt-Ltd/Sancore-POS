@@ -68,5 +68,6 @@
         <tbody>@foreach($lines as $line)<tr><td>{{ $line->sku }}</td><td>{{ $line->condition }}</td><td class="text-right">{{ Money::quantity($line->book_quantity) }}</td><td class="text-right">{{ Money::quantity($line->movement_after_snapshot) }}</td><td class="text-right">{{ Money::quantity($line->counted_quantity) }}</td><td class="text-right">{{ Money::quantity($line->difference_quantity) }}</td><td>{{ $line->reason ?? '-' }}</td></tr>@endforeach</tbody>
     </table></div></section>
     @endif
+    <x-attachments type="stock_count" :id="$count->id" />
 </div>
 @endsection

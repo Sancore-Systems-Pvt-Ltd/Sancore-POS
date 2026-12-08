@@ -163,5 +163,6 @@
             @endif
         </aside>
     </div>
+    <x-attachments type="cash_session" :id="$session->id" />
 </div>
 @endsection

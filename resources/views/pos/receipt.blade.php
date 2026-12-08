@@ -8,7 +8,7 @@
 @endphp
 <div class="app-page space-y-5">
     <div class="app-shell-chrome flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <a href="{{ route('pos.index') }}" class="app-link">← Back to counter</a>
+        <a href="{{ route('pos.index') }}" class="app-link">← Back to counter</a>@can('sales.view')<a href="{{ route('sales.invoices.show', $invoice->id) }}" class="app-link">A4 invoice</a>@endcan
         <x-form-errors />
     </div>
     <article class="mx-auto max-w-md rounded-2xl border border-[var(--app-border)] bg-white p-6 text-slate-900 shadow-sm print:max-w-none print:border-0 print:p-0 print:shadow-none" aria-label="Receipt {{ $invoice->number }}">

@@ -186,7 +186,7 @@
                 <ul class="mt-2 space-y-2 text-sm">
                 @forelse($invoices as $invoice)
                     <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--app-border)] p-2">
-                        <span><span class="font-semibold">{{ $invoice->number }}</span> · {{ $invoice->invoice_date }} · due {{ $invoice->due_date ?? '—' }}</span>
+                        <span><a class="app-link font-semibold" href="{{ route('sales.invoices.show', $invoice->id) }}">{{ $invoice->number }}</a> · {{ $invoice->invoice_date }} · due {{ $invoice->due_date ?? '—' }}</span>
                         <span class="flex items-center gap-2 tabular-nums">{{ Money::format($invoice->total_minor, $invoice->currency) }} · open {{ Money::format($invoice->outstanding_minor, null, false) }} <x-status-badge :status="$invoice->payment_status" /></span>
                     </li>
                 @empty<li class="app-empty">Not invoiced yet.</li>@endforelse
@@ -235,5 +235,6 @@
         <div class="app-panel-header"><h2 id="history-heading" class="app-section-title">History</h2></div>
         <ol class="space-y-1 p-4 text-sm">@forelse($history as $event)<li><span class="text-[var(--app-muted)]">{{ $event->created_at }}</span> · {{ str($event->action)->replace('_', ' ')->ucfirst() }} · {{ $event->actor_name ?? 'System' }}</li>@empty<li>No recorded actions.</li>@endforelse</ol>
     </section>
+    <x-attachments type="sales_order" :id="$order->id" />
 </div>
 @endsection

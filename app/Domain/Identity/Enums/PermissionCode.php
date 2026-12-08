@@ -138,4 +138,7 @@ enum PermissionCode: string
     case ValuationView = 'valuation.view';
     case ValuationAdjust = 'valuation.adjust';
     case ValuationPeriodsManage = 'valuation.periods.manage';
+
+    case PeriodsReopen = 'administration.periods.reopen';
+    case JobsView = 'administration.jobs.view';
 }

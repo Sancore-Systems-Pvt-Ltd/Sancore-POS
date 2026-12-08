@@ -2,6 +2,7 @@
 
 namespace App\Domain\Catalogue\Services;
 
+use App\Shared\Support\AuditRedactor;
 use Illuminate\Support\Facades\DB;
 
 final class CatalogueAudit
@@ -18,7 +19,7 @@ final class CatalogueAudit
             'action' => $action,
             'subject_type' => $subjectType,
             'subject_id' => $subjectId,
-            'details' => json_encode($details, JSON_THROW_ON_ERROR),
+            'details' => AuditRedactor::encode($details),
             'created_at' => now(),
         ]);
     }

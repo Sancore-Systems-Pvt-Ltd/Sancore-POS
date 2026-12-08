@@ -16,7 +16,7 @@
         <div class="app-table-wrap"><table class="app-table"><thead><tr><th>Invoice</th><th class="text-right">Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>
         @forelse($allocations as $allocation)
             <tr>
-                <td>{{ $allocation->invoice_number }}</td>
+                <td>@can('sales.view')<a class="app-link" href="{{ route('sales.invoices.show', $allocation->sales_invoice_id) }}">{{ $allocation->invoice_number }}</a>@else{{ $allocation->invoice_number }}@endcan</td>
                 <td class="text-right tabular-nums">{{ Money::format($allocation->amount_minor, $payment->currency) }}</td>
                 <td>
                     @if($allocation->reversed_at)
@@ -51,5 +51,6 @@
     <section class="app-panel p-4"><h2 class="app-section-title">Reverse payment</h2><p class="app-help mt-1">All active allocations are unapplied. A cash reversal is paid from your current open session, linked back to the original session.</p><form method="POST" action="{{ route('payments.reverse', $payment->id) }}" class="mt-3 flex flex-wrap items-end gap-3" data-confirm="Reverse this entire customer payment? This creates linked financial and cash events.">@csrf<label class="app-label min-w-72 flex-1">Reason<input name="reason" required maxlength="1000" class="app-input" placeholder="Reason for reversal"></label><button class="app-button-danger">Reverse payment</button></form></section>
     @endcan
     @endif
+    <x-attachments type="customer_payment" :id="$payment->id" />
 </div>
 @endsection

@@ -144,7 +144,8 @@ final class ValuationController extends Controller
     public function periods(): View
     {
         $periods = DB::table('reporting_periods as period')->leftJoin('users as closer', 'closer.id', '=', 'period.closed_by')
-            ->orderByDesc('period.starts_on')->get(['period.*', 'closer.name as closed_by_name']);
+            ->leftJoin('users as reopener', 'reopener.id', '=', 'period.reopened_by')
+            ->orderByDesc('period.starts_on')->get(['period.*', 'closer.name as closed_by_name', 'reopener.name as reopened_by_name']);
 
         return view('valuation.periods', compact('periods'));
     }
@@ -167,6 +168,15 @@ final class ValuationController extends Controller
 
         return $this->operate($request, fn (): array => $periods->close($request->user(), $period, $data['note']), 'Reporting period closed.',
             fn (array $reconciliation): array => ['reconciliation' => $reconciliation], route('valuation.periods.index'));
+    }
+
+    public function reopenPeriod(Request $request, int $period, ReportingPeriodService $periods): JsonResponse|RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+
+        return $this->operate($request, fn () => $periods->reopen($request->user(), $period, $data['reason']),
+            'Reporting period reopened. Figures for it are provisional until it is closed again.',
+            fn (): array => ['reporting_period_id' => $period, 'status' => 'open'], route('valuation.periods.index'));
     }
 
     private function locations(Request $request, AuthorizationService $authorization): Collection

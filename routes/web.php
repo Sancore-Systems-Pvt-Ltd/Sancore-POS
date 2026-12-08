@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Controllers\Administration\AttachmentController;
+use App\Http\Controllers\Administration\AuditController;
+use App\Http\Controllers\Administration\NotificationController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Billing\BillingController;
@@ -23,6 +26,7 @@ use App\Http\Controllers\POS\PosController;
 use App\Http\Controllers\Pricing\PricingController;
 use App\Http\Controllers\Purchasing\PurchasingController;
 use App\Http\Controllers\Returns\CustomerReturnController;
+use App\Http\Controllers\Sales\InvoiceDocumentController;
 use App\Http\Controllers\Sales\SalesController;
 use App\Http\Controllers\Sessions\CashSessionController;
 use App\Http\Controllers\Valuation\ValuationController;
@@ -398,4 +402,24 @@ Route::prefix('valuation')->name('valuation.')
         Route::get('/periods', [ValuationController::class, 'periods'])->middleware('permission:valuation.periods.manage')->name('periods.index');
         Route::post('/periods', [ValuationController::class, 'storePeriod'])->middleware('permission:valuation.periods.manage')->name('periods.store');
         Route::post('/periods/{period}/close', [ValuationController::class, 'closePeriod'])->middleware('permission:valuation.periods.manage')->whereNumber('period')->name('periods.close');
+        Route::post('/periods/{period}/reopen', [ValuationController::class, 'reopenPeriod'])->middleware('permission:administration.periods.reopen')->whereNumber('period')->name('periods.reopen');
     });
+
+// Issue #16: documents, audit and administration (FR-ADM-01 to FR-ADM-07).
+Route::middleware(['auth', 'identity.active', 'identity.session'])->group(function () {
+    Route::get('/audit', [AuditController::class, 'index'])->middleware('permission:identity.audit.view')->name('audit.index');
+    Route::get('/audit/{source}/{event}', [AuditController::class, 'show'])->middleware('permission:identity.audit.view')
+        ->where('source', '[a-z_]+_audit_events')->whereNumber('event')->name('audit.show');
+
+    // Attachment access follows the parent record's own permissions, checked in the controller.
+    Route::post('/attachments', [AttachmentController::class, 'store'])->name('attachments.store');
+    Route::get('/attachments/{attachment}', [AttachmentController::class, 'download'])->whereNumber('attachment')->name('attachments.download');
+    Route::delete('/attachments/{attachment}', [AttachmentController::class, 'destroy'])->whereNumber('attachment')->name('attachments.destroy');
+
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifications/failed-jobs/{uuid}', [NotificationController::class, 'failedJob'])->middleware('permission:administration.jobs.view')
+        ->whereUuid('uuid')->name('notifications.failed-jobs.show');
+
+    Route::get('/sales/invoices/{invoice}', [InvoiceDocumentController::class, 'show'])->middleware('permission:sales.view')
+        ->whereNumber('invoice')->name('sales.invoices.show');
+});

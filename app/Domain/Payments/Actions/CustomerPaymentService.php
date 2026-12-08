@@ -2,6 +2,7 @@
 
 namespace App\Domain\Payments\Actions;
 
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Parties\Services\AccountLedger;
 use App\Domain\Payments\Services\CustomerFunds;
 use App\Domain\Sales\Services\AllocateSalesNumber;
@@ -30,6 +31,7 @@ final class CustomerPaymentService
             if ($existing !== null) {
                 return (int) $existing->id;
             }
+            app(PeriodGuard::class)->assertOpen((string) ($data['effective_date'] ?? now()->toDateString()));
             $customer = DB::table('customers')->where('id', $data['customer_id'])->where('active', true)->lockForUpdate()->first();
             $tender = DB::table('tenders')->where('id', $data['tender_id'])->where('active', true)->lockForUpdate()->first();
             if ($customer === null || $tender === null || $tender->payment_account_id === null) {
@@ -95,6 +97,7 @@ final class CustomerPaymentService
     public function allocate(User $actor, int $paymentId, int $invoiceId, int $amountMinor, ?string $effectiveDate = null): int
     {
         return DB::transaction(function () use ($actor, $paymentId, $invoiceId, $amountMinor, $effectiveDate): int {
+            app(PeriodGuard::class)->assertOpen($effectiveDate ?? now()->toDateString());
             $payment = DB::table('customer_payments')->where('id', $paymentId)->where('status', 'recorded')->lockForUpdate()->first();
             $invoice = DB::table('sales_invoices')->where('id', $invoiceId)->where('status', 'posted')->lockForUpdate()->first();
             if ($payment === null || $invoice === null || (int) $payment->customer_id !== (int) $invoice->customer_id || $amountMinor < 1) {

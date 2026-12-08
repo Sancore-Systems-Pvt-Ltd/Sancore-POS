@@ -4,6 +4,7 @@ namespace App\Domain\Billing\Actions;
 
 use App\Domain\Billing\Services\AllocateBillingNumber;
 use App\Domain\Billing\Services\BillingAudit;
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Parties\Services\AccountLedger;
 use App\Models\User;
 use App\Shared\Exceptions\BusinessRuleException;
@@ -19,6 +20,8 @@ final class SupplierSettlementService
 
     public function recordPayment(User $actor, array $data): int
     {
+        app(PeriodGuard::class)->assertOpen((string) $data['payment_date']);
+
         return DB::transaction(function () use ($actor, $data): int {
             $supplier = $this->activeSupplier((int) $data['supplier_id']);
             $amount = (int) $data['amount_minor'];
@@ -79,6 +82,8 @@ final class SupplierSettlementService
 
     public function recordCredit(User $actor, array $data): int
     {
+        app(PeriodGuard::class)->assertOpen((string) $data['credit_date']);
+
         return DB::transaction(function () use ($actor, $data): int {
             $supplier = $this->activeSupplier((int) $data['supplier_id']);
             $amount = (int) $data['amount_minor'];
@@ -117,6 +122,8 @@ final class SupplierSettlementService
 
     public function applyAdvance(User $actor, int $paymentId, array $data): int
     {
+        app(PeriodGuard::class)->assertOpen((string) $data['effective_date']);
+
         return DB::transaction(function () use ($actor, $paymentId, $data): int {
             $payment = DB::table('supplier_payments')->where('id', $paymentId)->lockForUpdate()->first();
             abort_if($payment === null, 404);
@@ -153,6 +160,8 @@ final class SupplierSettlementService
 
     public function applyCredit(User $actor, int $creditId, array $data): int
     {
+        app(PeriodGuard::class)->assertOpen((string) $data['effective_date']);
+
         return DB::transaction(function () use ($actor, $creditId, $data): int {
             $credit = DB::table('vendor_credits')->where('id', $creditId)->lockForUpdate()->first();
             abort_if($credit === null, 404);
@@ -182,6 +191,8 @@ final class SupplierSettlementService
 
     public function refundCredit(User $actor, int $creditId, array $data): int
     {
+        app(PeriodGuard::class)->assertOpen((string) $data['refund_date']);
+
         return DB::transaction(function () use ($actor, $creditId, $data): int {
             $credit = DB::table('vendor_credits')->where('id', $creditId)->lockForUpdate()->first();
             abort_if($credit === null, 404);

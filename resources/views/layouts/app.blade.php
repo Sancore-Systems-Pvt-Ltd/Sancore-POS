@@ -24,9 +24,11 @@
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
 @php
     $user = auth()->user();
+    $notificationCount = $user ? app(\App\Domain\Administration\Services\NotificationCenter::class)->count($user) : 0;
     $groups = [
         ['label' => 'Workspace', 'items' => [
             ['label' => 'Overview', 'route' => 'home', 'mark' => 'OV', 'visible' => true],
+            ['label' => 'Notifications', 'route' => 'notifications.index', 'mark' => 'NT', 'visible' => true, 'badge' => $notificationCount],
         ]],
         ['label' => 'Sales', 'items' => [
             ['label' => 'Counter POS', 'route' => 'pos.index', 'mark' => 'POS', 'visible' => $user?->can('pos.view')],
@@ -52,9 +54,10 @@
         ['label' => 'Pricing & tax', 'route' => 'pricing.index', 'mark' => 'PR', 'visible' => $user?->can('pricing.view')],
         ['label' => 'Team & access', 'route' => 'identity.index', 'mark' => 'TM', 'visible' => $user?->can('identity.users.view')],
         ['label' => 'Setup verification', 'route' => 'setup-sales.show', 'mark' => 'SV', 'visible' => $user?->can('sales.setup.view')],
+        ['label' => 'Audit log', 'route' => 'audit.index', 'mark' => 'AU', 'visible' => $user?->can('identity.audit.view')],
     ];
     $settingsVisible = collect($settingsItems)->contains('visible', true);
-    $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*');
+    $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*', 'audit.*');
     $current = collect($groups)->flatMap(fn ($group) => collect($group['items'])->map(fn ($item) => $item + ['group' => $group['label']]))
         ->concat(collect($settingsItems)->map(fn ($item) => $item + ['group' => 'Settings']))
         ->first(fn ($item) => request()->routeIs($item['route'].($item['route'] === 'home' ? '' : '*')));
@@ -80,7 +83,7 @@
                                     @if($item['visible'])
                                         @php($active = request()->routeIs($item['route'].($item['route'] === 'home' ? '' : '*')))
                                         <a href="{{ route($item['route']) }}" @class(['app-nav-link', 'app-nav-link-active' => $active]) @if($active) aria-current="page" @endif>
-                                            <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>
+                                            <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>@if(! empty($item['badge']))<span class="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{{ $item['badge'] }}<span class="sr-only"> need attention</span></span>@endif
                                         </a>
                                     @endif
                                 @endforeach
@@ -100,7 +103,7 @@
                                 @if($item['visible'])
                                     @php($active = request()->routeIs($item['route'].'*'))
                                     <a href="{{ route($item['route']) }}" @class(['app-nav-link', 'app-nav-link-active' => $active]) @if($active) aria-current="page" @endif>
-                                        <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>
+                                        <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>@if(! empty($item['badge']))<span class="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{{ $item['badge'] }}<span class="sr-only"> need attention</span></span>@endif
                                     </a>
                                 @endif
                             @endforeach

@@ -11,7 +11,7 @@ final class PeriodGuard
     {
         if (DB::table('reporting_periods')->where('status', 'closed')
             ->whereDate('starts_on', '<=', $date)->whereDate('ends_on', '>=', $date)->exists()) {
-            throw new BusinessRuleException('Stock and cost cannot be posted into a closed reporting period.', 'closed_period_posting');
+            throw new BusinessRuleException('This date falls in a closed reporting period. Ask an administrator to reopen it, or use a date in an open period.', 'closed_period_posting');
         }
     }
 }
