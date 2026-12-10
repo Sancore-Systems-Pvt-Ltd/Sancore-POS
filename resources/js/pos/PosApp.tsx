@@ -268,24 +268,33 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
 
     const payable = quote?.payable_minor ?? 0;
     const tenderMinor = tenderRows.map((row) => toMinor(row.amount));
-    const appliedMinor = tenderMinor.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+    const isCash = (row: TenderRow) => bootstrap.tenders.find((entry) => entry.id === row.tenderId)?.type === 'cash';
+    const otherApplied = tenderRows.reduce((sum, row, index) => isCash(row) ? sum : sum + (tenderMinor[index] ?? 0), 0)
         + (toMinor(creditAmount) ?? 0)
         + advanceUses.reduce((sum, use) => sum + (toMinor(use.amount) ?? 0), 0)
         + creditUses.reduce((sum, use) => sum + (toMinor(use.amount) ?? 0), 0);
+    // Cash typed above what is still due is money handed over, not an overpayment: only the due part is applied to
+    // the sale and the rest is given back as change. Card, bank and account amounts must still match exactly.
+    let cashSoFar = 0;
+    const tenderPlan = tenderRows.map((row, index) => {
+        const typed = tenderMinor[index] ?? 0;
+        if (!isCash(row)) return { applied: typed, tendered: typed, change: 0, excess: 0 };
+        const due = Math.max(0, payable - otherApplied - cashSoFar);
+        const applied = Math.min(typed, due);
+        cashSoFar += applied;
+        const tendered = row.tendered.trim() === '' ? typed : (toMinor(row.tendered) ?? 0);
+        return { applied, tendered, change: Math.max(0, tendered - applied), excess: typed - applied };
+    });
+    const appliedMinor = otherApplied + cashSoFar;
     const remaining = payable - appliedMinor;
-    const change = tenderRows.reduce((sum, row, index) => {
-        const tender = bootstrap.tenders.find((entry) => entry.id === row.tenderId);
-        const amount = tenderMinor[index] ?? 0;
-        const tendered = row.tendered.trim() === '' ? amount : (toMinor(row.tendered) ?? 0);
-        return tender?.type === 'cash' ? sum + Math.max(0, tendered - amount) : sum;
-    }, 0);
+    const change = tenderPlan.reduce((sum, plan) => sum + plan.change, 0);
     const tenderProblems = tenderRows.flatMap((row, index) => {
         const tender = bootstrap.tenders.find((entry) => entry.id === row.tenderId);
         const amount = tenderMinor[index];
         if (row.amount.trim() === '') return [];
         if (amount === null || amount < 1) return [`Enter a valid amount for ${tender?.name ?? 'the payment'}.`];
         if (tender?.reference_required && !row.reference.trim()) return [`${tender.name} needs the authorisation or transfer reference.`];
-        if (tender?.type === 'cash' && row.tendered.trim() !== '' && (toMinor(row.tendered) ?? 0) < amount) return ['Cash received cannot be less than the cash amount applied.'];
+        if (tender?.type === 'cash' && row.tendered.trim() !== '' && tenderPlan[index].tendered < tenderPlan[index].applied) return ['Cash received cannot be less than the cash amount applied.'];
         return [];
     });
     const duplicateTender = new Set(tenderRows.map((row) => row.tenderId)).size !== tenderRows.length;
@@ -533,14 +542,15 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
             expected_payable_minor: quote.payable_minor,
             credit_minor: creditMinor,
             credit_approval_id: creditApprovalId ? Number(creditApprovalId) : null,
-            tenders: tenderRows.filter((row, index) => (tenderMinor[index] ?? 0) > 0).map((row) => {
-                const amount = toMinor(row.amount) ?? 0;
-                return {
+            tenders: tenderRows.flatMap((row, index) => {
+                const plan = tenderPlan[index];
+                if (plan.applied < 1) return [];
+                return [{
                     tender_id: row.tenderId,
-                    amount_minor: amount,
-                    tendered_minor: row.tendered.trim() === '' ? amount : toMinor(row.tendered),
+                    amount_minor: plan.applied,
+                    tendered_minor: Math.max(plan.tendered, plan.applied),
                     external_reference: row.reference.trim() || null,
-                };
+                }];
             }),
             advance_applications: advanceUses.filter((use) => (toMinor(use.amount) ?? 0) > 0).map((use) => ({ customer_payment_id: use.id, amount_minor: toMinor(use.amount) })),
             credit_note_applications: creditUses.filter((use) => (toMinor(use.amount) ?? 0) > 0).map((use) => ({ credit_note_id: use.id, amount_minor: toMinor(use.amount) })),
@@ -597,9 +607,9 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     };
 
     const fillRemaining = (key: string) => {
-        const row = tenderRows.find((entry) => entry.key === key);
-        if (!row) return;
-        const current = toMinor(row.amount) ?? 0;
+        const index = tenderRows.findIndex((entry) => entry.key === key);
+        if (index < 0) return;
+        const current = tenderPlan[index].applied;
         const amount = Math.max(0, current + remaining);
         setTenderRows((rows) => rows.map((entry) => entry.key === key ? { ...entry, amount: toMajor(amount) } : entry));
     };
@@ -864,8 +874,9 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
             <div className="space-y-4 p-5" onKeyDown={stopEnter}>
                 <fieldset className="space-y-3">
                     <legend className="text-sm font-semibold text-slate-200">Payments</legend>
-                    {tenderRows.map((row) => {
+                    {tenderRows.map((row, index) => {
                         const tender = bootstrap.tenders.find((entry) => entry.id === row.tenderId);
+                        const plan = tenderPlan[index];
                         return <div key={row.key} className="space-y-2 rounded-lg border border-slate-700 p-3">
                             <div className="flex gap-2">
                                 <label className="flex-1 text-xs text-slate-300">Method
@@ -884,6 +895,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                             {tender?.type === 'cash' && <label className="block text-xs text-slate-300">Cash received (for change)
                                 <input inputMode="decimal" value={row.tendered} onChange={(event) => setTenderRows((rows) => rows.map((entry) => entry.key === row.key ? { ...entry, tendered: event.target.value } : entry))} className={inputDark} placeholder={row.amount || '0.00'}/>
                             </label>}
+                            {tender?.type === 'cash' && plan.excess > 0 && <p className="text-xs text-emerald-300">LKR {toMajor(plan.applied)} applied to this sale · give back LKR {toMajor(plan.change)} change</p>}
                             {Boolean(tender?.reference_required) && <label className="block text-xs text-slate-300">Authorisation or transfer reference (required)
                                 <input value={row.reference} maxLength={160} onChange={(event) => setTenderRows((rows) => rows.map((entry) => entry.key === row.key ? { ...entry, reference: event.target.value } : entry))} className={inputDark}/>
                             </label>}
