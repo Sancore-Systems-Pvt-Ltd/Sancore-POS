@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Counter POS | SanCore POS')
 @section('content')
-<div class="app-page space-y-5">
+<div class="app-page pos-page space-y-5">
     <header class="app-page-header">
         <div><p class="app-eyebrow">Sales</p><h1 class="app-page-title">Counter POS</h1><p class="app-page-description">Scan items, confirm availability and complete the sale without leaving the counter.</p></div>
         <div class="flex flex-wrap gap-2">

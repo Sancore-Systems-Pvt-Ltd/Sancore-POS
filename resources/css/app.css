@@ -337,3 +337,15 @@
     html[data-sidebar="collapsed"] .app-sidebar { display: none; }
 }
 html:fullscreen body, html:fullscreen { overflow-y: auto; }
+
+/* POS with the sidebar hidden: use the whole screen width, fit more item cards and give the payment panel more room. */
+@media (min-width: 1024px) {
+    html[data-sidebar="collapsed"] .pos-page { max-width: none; }
+    html[data-sidebar="collapsed"] .pos-page .pos-item-grid {
+        grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+        max-height: max(30rem, calc(100vh - 25rem));
+    }
+}
+@media (min-width: 1280px) {
+    html[data-sidebar="collapsed"] .pos-page .pos-layout { grid-template-columns: minmax(0, 1fr) 30rem; }
+}

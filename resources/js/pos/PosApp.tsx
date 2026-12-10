@@ -641,7 +641,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         if (event.key === 'Enter' && !event.ctrlKey && !(event.target as HTMLElement).closest('form')) event.preventDefault();
     };
 
-    return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+    return <div className="pos-layout grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="space-y-4">
             {pending && <section role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
                 <h2 className="font-bold">! A sale may not have finished</h2>
@@ -759,7 +759,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={inStockOnly} onChange={(event) => { setInStockOnly(event.target.checked); setGridLimit(24); }}/>In stock only</label>
                         </div>
                         {gridError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">✕ {gridError}</p>}
-                        <ul className="mt-3 grid max-h-[30rem] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 2xl:grid-cols-4" aria-label="Available items" aria-busy={gridLoading}>
+                        <ul className="pos-item-grid mt-3 grid max-h-[30rem] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 2xl:grid-cols-4" aria-label="Available items" aria-busy={gridLoading}>
                             {gridItems.map((item) => {
                                 const stock = available(item);
                                 const count = inCart(item);
