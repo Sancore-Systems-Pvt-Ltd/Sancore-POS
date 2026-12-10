@@ -326,3 +326,14 @@
 .dark .text-orange-700,
 .dark .text-orange-800 { color: var(--color-blue-300) !important; }
 .dark .border-orange-200 { border-color: var(--color-blue-900) !important; }
+
+/* Sidebar: scrolls with the wheel or keyboard but shows no scrollbar. */
+.app-scroll-hidden { scrollbar-width: none; -ms-overflow-style: none; }
+.app-scroll-hidden::-webkit-scrollbar { display: none; }
+
+/* Collapsed sidebar gives the page the full width; the choice is remembered per browser. */
+@media (min-width: 1024px) {
+    html[data-sidebar="collapsed"] .app-shell { grid-template-columns: minmax(0, 1fr); }
+    html[data-sidebar="collapsed"] .app-sidebar { display: none; }
+}
+html:fullscreen body, html:fullscreen { overflow-y: auto; }

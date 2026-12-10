@@ -17,7 +17,7 @@
             @if($invoice->receipt_header)<p class="whitespace-pre-line text-xs">{{ $invoice->receipt_header }}</p>@endif
             <p class="mt-2 font-mono text-sm font-semibold">{{ $invoice->number }}</p>
             <p class="text-xs">{{ \Illuminate\Support\Carbon::parse($invoice->posted_at)->format('Y-m-d H:i') }} · {{ $invoice->register_name ?? 'Back office' }} · Cashier {{ $invoice->cashier_name }}</p>
-            @if($invoice->customer_name)<p class="text-xs">Customer: {{ $invoice->customer_name }} @if($invoice->account_number)({{ $invoice->account_number }})@endif</p>@endif
+            @if($invoice->customer_name)<p class="text-xs">Customer: <span class="font-semibold">{{ $invoice->customer_name }}</span> @if($invoice->account_number)({{ $invoice->account_number }})@endif</p>@if($invoice->customer_phone)<p class="text-xs">Tel: {{ $invoice->customer_phone }}</p>@endif @endif
             @if(request()->boolean('print') && $prints->count() > 1)
                 <p class="mt-2 rounded border border-slate-900 px-2 py-1 text-xs font-bold uppercase tracking-wide">Reprint — copy {{ $prints->last()->copy_number }}</p>
             @endif

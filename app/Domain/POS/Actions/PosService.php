@@ -244,8 +244,11 @@ final class PosService
             ->leftJoin('parties as party', 'party.id', '=', 'customer.party_id')
             ->join('users as cashier', 'cashier.id', '=', 'invoice.posted_by')
             ->where('invoice.id', $invoiceId)
-            ->first(['invoice.*', 'register.name as register_name', 'register.receipt_header', 'register.receipt_footer',
-                'party.display_name as customer_name', 'customer.account_number', 'cashier.name as cashier_name']);
+            ->select(['invoice.*', 'register.name as register_name', 'register.receipt_header', 'register.receipt_footer',
+                'party.display_name as customer_name', 'customer.account_number', 'cashier.name as cashier_name'])
+            ->selectSub(DB::table('party_contacts')->select('value')->whereColumn('party_id', 'party.id')->where('type', 'phone')
+                ->where('active', true)->orderByDesc('primary')->orderBy('id')->limit(1), 'customer_phone')
+            ->first();
         if ($invoice === null) {
             throw new BusinessRuleException('Receipt not found.', 'receipt_not_found');
         }

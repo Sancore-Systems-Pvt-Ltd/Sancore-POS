@@ -45,6 +45,7 @@
                 @if($customer)
                     <p class="font-semibold">{{ $customer->legal_name ?: $customer->display_name }}</p>
                     <p>Account {{ $customer->account_number }}</p>
+                    @if($invoice->customer_phone ?? null)<p>Tel {{ $invoice->customer_phone }}</p>@endif
                     @if($billing)<p>{{ $billing->line_1 }}@if($billing->line_2), {{ $billing->line_2 }}@endif</p><p>{{ $billing->city }}@if($billing->postal_code) {{ $billing->postal_code }}@endif @if($billing->country_code) · {{ $billing->country_code }}@endif</p>@endif
                 @else
                     <p class="font-semibold">Walk-in customer</p>

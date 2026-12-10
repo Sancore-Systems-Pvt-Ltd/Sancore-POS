@@ -1,5 +1,6 @@
 import './bootstrap';
 import './theme';
+import './sidebar';
 import axios from 'axios';
 import { createRoot } from 'react-dom/client';
 import { CatalogueApp } from './catalogue/CatalogueApp';

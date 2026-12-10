@@ -13,6 +13,7 @@
                 document.documentElement.classList.toggle('dark', dark);
                 document.documentElement.dataset.theme = preference;
                 document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+                if (localStorage.getItem('sancore-sidebar') === 'collapsed') document.documentElement.dataset.sidebar = 'collapsed';
             } catch (_) {}
         })();
     </script>
@@ -34,6 +35,7 @@
             ['label' => 'Counter POS', 'route' => 'pos.index', 'mark' => 'POS', 'visible' => $user?->can('pos.view')],
             ['label' => 'Sales orders', 'route' => 'sales.index', 'mark' => 'SO', 'visible' => $user?->can('sales.view')],
             ['label' => 'Returns', 'route' => 'returns.index', 'mark' => 'RT', 'visible' => $user?->can('returns.view')],
+            ['label' => 'Customers', 'route' => 'customers.index', 'mark' => 'CU', 'visible' => $user?->can('parties.view')],
             ['label' => 'Customer payments', 'route' => 'payments.index', 'mark' => 'PY', 'visible' => $user?->can('payments.view')],
             ['label' => 'Cash sessions', 'route' => 'sessions.index', 'mark' => 'CS', 'visible' => $user?->can('sessions.view')],
         ]],
@@ -60,12 +62,12 @@
     $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*', 'audit.*');
     $current = collect($groups)->flatMap(fn ($group) => collect($group['items'])->map(fn ($item) => $item + ['group' => $group['label']]))
         ->concat(collect($settingsItems)->map(fn ($item) => $item + ['group' => 'Settings']))
-        ->first(fn ($item) => request()->routeIs($item['route'].($item['route'] === 'home' ? '' : '*')));
+        ->first(fn ($item) => request()->routeIs($item['route'] === 'home' ? 'home' : preg_replace('/\.index$/', '', $item['route']).'*'));
 @endphp
 
 @if($user)
-    <div class="min-h-screen lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside class="app-shell-chrome hidden border-r border-slate-800 bg-slate-950 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+    <div class="app-shell min-h-screen lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <aside id="app-sidebar" class="app-shell-chrome app-sidebar hidden border-r border-slate-800 bg-slate-950 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
             <div class="border-b border-slate-800/80 px-5 py-5">
                 <a href="{{ route('home') }}" class="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-400">
                     <span class="grid size-10 place-items-center rounded-xl bg-blue-500 text-lg font-black shadow-lg shadow-blue-950/30">S</span>
@@ -73,7 +75,7 @@
                 </a>
             </div>
 
-            <nav aria-label="Main navigation" class="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+            <nav aria-label="Main navigation" class="app-scroll-hidden min-h-0 flex-1 overflow-y-auto px-3 py-4">
                 @foreach($groups as $group)
                     @if(collect($group['items'])->contains('visible', true))
                         <div class="mb-5">
@@ -81,7 +83,7 @@
                             <div class="space-y-1">
                                 @foreach($group['items'] as $item)
                                     @if($item['visible'])
-                                        @php($active = request()->routeIs($item['route'].($item['route'] === 'home' ? '' : '*')))
+                                        @php($active = request()->routeIs($item['route'] === 'home' ? 'home' : preg_replace('/\.index$/', '', $item['route']).'*'))
                                         <a href="{{ route($item['route']) }}" @class(['app-nav-link', 'app-nav-link-active' => $active]) @if($active) aria-current="page" @endif>
                                             <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>@if(! empty($item['badge']))<span class="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{{ $item['badge'] }}<span class="sr-only"> need attention</span></span>@endif
                                         </a>
@@ -125,6 +127,9 @@
             <header class="app-shell-chrome sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
                 <div class="flex min-h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
                     <div class="flex min-w-0 items-center gap-3">
+                        <button type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar" class="hidden size-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 lg:grid dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+                            <svg class="size-5" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/></svg>
+                        </button>
                         <details class="group/mobile relative lg:hidden">
                             <summary class="grid size-10 cursor-pointer list-none place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                                 <span class="sr-only">Open navigation</span>

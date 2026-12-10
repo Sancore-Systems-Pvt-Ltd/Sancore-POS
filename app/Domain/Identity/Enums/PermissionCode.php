@@ -108,6 +108,7 @@ enum PermissionCode: string
     case PosView = 'pos.view';
     case PosCartManage = 'pos.cart.manage';
     case PosComplete = 'pos.complete';
+    case PosCustomersRegister = 'pos.customers.register';
 
     case SalesView = 'sales.view';
     case SalesOrdersManage = 'sales.orders.manage';

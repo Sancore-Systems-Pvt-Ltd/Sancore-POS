@@ -5,6 +5,8 @@ namespace App\Http\Controllers\POS;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\AuthorizationService;
 use App\Domain\Inventory\Services\InventoryLedger;
+use App\Domain\Parties\Actions\QuickCustomerRegistration;
+use App\Domain\Parties\Queries\CustomerDirectory;
 use App\Domain\Payments\Services\CustomerFunds;
 use App\Domain\POS\Actions\PosService;
 use App\Domain\POS\Queries\PosCatalogue;
@@ -35,17 +37,22 @@ final class PosController extends Controller
                 ->get(['id', 'register_id', 'opened_at', 'opening_cash_minor']),
             'customers' => DB::table('customers as customer')->join('parties as party', 'party.id', '=', 'customer.party_id')
                 ->where('customer.active', true)->where('party.active', true)->orderBy('party.display_name')
-                ->get(['customer.id', 'party.display_name', 'customer.account_number']),
+                ->select(['customer.id', 'party.display_name', 'customer.account_number'])
+                ->selectSub(DB::table('party_contacts')->select('value')->whereColumn('party_id', 'party.id')->where('type', 'phone')
+                    ->where('active', true)->orderByDesc('primary')->orderBy('id')->limit(1), 'phone')->get(),
             'tenders' => DB::table('tenders')->where('active', true)->where('register_enabled', true)
                 ->whereNotNull('payment_account_id')->orderBy('name')->get(['id', 'name', 'type', 'reference_required']),
             'permissions' => $this->permissions($user) + [
                 'can_reprint' => $this->authorization->allows($user, PermissionCode::ReceiptsReprint),
+                'can_register_customer' => $this->authorization->allows($user, PermissionCode::PosCustomersRegister),
             ],
             'routes' => [
                 'quote' => route('pos.quote'), 'complete' => route('pos.complete'), 'carts' => route('pos.carts.index'),
                 'hold' => route('pos.carts.hold'), 'completions' => url('/pos/completions'), 'customers' => url('/pos/customers'),
                 'credit_notes' => route('pos.credit-notes'), 'receipts' => url('/pos/receipts'), 'sessions' => route('sessions.index'),
                 'approvals' => route('approvals.index'), 'items' => route('pos.items'),
+                'customer_search' => route('pos.customers.search'), 'customer_register' => route('pos.customers.register'),
+                'customer_pages' => url('/customers'),
             ],
             'categories' => $catalogue->categories(),
             'items' => DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
@@ -153,6 +160,35 @@ final class PosController extends Controller
         $status = $pos->completionStatus($request->user(), $key);
 
         return response()->json(['data' => $status === null ? ['status' => 'not_found'] : ['status' => 'completed'] + $status]);
+    }
+
+    /** Live customer lookup by name, account number or mobile number. */
+    public function searchCustomers(Request $request, CustomerDirectory $directory): JsonResponse
+    {
+        $term = (string) ($request->validate(['q' => ['sometimes', 'nullable', 'string', 'max:120']])['q'] ?? '');
+
+        return response()->json(['data' => $directory->search($term, 8)->map(fn ($customer): array => $this->customerSummary($customer))]);
+    }
+
+    /** Registers a walk-in customer with a name and mobile number so the receipt carries both. */
+    public function registerCustomer(Request $request, QuickCustomerRegistration $registration): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:160'],
+            'phone' => ['required', 'string', 'max:30', 'regex:/^[0-9+()\-\s]+$/'],
+            'email' => ['sometimes', 'nullable', 'email', 'max:190'],
+        ], ['phone.regex' => 'Use only digits, spaces, +, - or brackets in the mobile number.']);
+
+        return response()->json(['data' => $this->customerSummary($registration->register($request->user(), $data))], 201);
+    }
+
+    private function customerSummary(object $customer): array
+    {
+        return [
+            'id' => (int) $customer->id, 'display_name' => $customer->display_name, 'account_number' => $customer->account_number,
+            'phone' => $customer->phone, 'email' => $customer->email, 'purchase_count' => (int) $customer->purchase_count,
+            'last_purchase_at' => $customer->last_purchase_at, 'history_url' => route('customers.show', $customer->id),
+        ];
     }
 
     public function customerFunds(Request $request, int $customer, CustomerFunds $funds): JsonResponse

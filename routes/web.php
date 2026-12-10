@@ -20,6 +20,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
 use App\Http\Controllers\Inventory\InventoryController;
+use App\Http\Controllers\Parties\CustomerHistoryController;
 use App\Http\Controllers\Parties\PartyController;
 use App\Http\Controllers\Payments\CustomerPaymentController;
 use App\Http\Controllers\POS\PosController;
@@ -310,6 +311,8 @@ Route::prefix('pos')->name('pos.')
         Route::post('/quote', [PosController::class, 'quote'])->middleware('permission:pos.view')->name('quote');
         Route::post('/complete', [PosController::class, 'complete'])->middleware('permission:pos.complete')->name('complete');
         Route::get('/completions/{key}', [PosController::class, 'completion'])->middleware('permission:pos.complete')->whereUuid('key')->name('completions.show');
+        Route::get('/customers', [PosController::class, 'searchCustomers'])->middleware('permission:pos.view')->name('customers.search');
+        Route::post('/customers', [PosController::class, 'registerCustomer'])->middleware('permission:pos.customers.register')->name('customers.register');
         Route::get('/customers/{customer}/funds', [PosController::class, 'customerFunds'])->middleware('permission:pos.complete')->whereNumber('customer')->name('customers.funds');
         Route::get('/credit-notes', [PosController::class, 'creditNote'])->middleware('permission:pos.complete')->name('credit-notes');
         Route::post('/receipts/{invoice}/prints', [PosController::class, 'print'])->middleware('permission:receipts.print')->whereNumber('invoice')->name('receipts.print');
@@ -420,6 +423,10 @@ Route::middleware(['auth', 'identity.active', 'identity.session'])->group(functi
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::get('/notifications/failed-jobs/{uuid}', [NotificationController::class, 'failedJob'])->middleware('permission:administration.jobs.view')
         ->whereUuid('uuid')->name('notifications.failed-jobs.show');
+
+    Route::get('/customers', [CustomerHistoryController::class, 'index'])->middleware('permission:parties.view')->name('customers.index');
+    Route::get('/customers/{customer}', [CustomerHistoryController::class, 'show'])->middleware('permission:parties.view')
+        ->whereNumber('customer')->name('customers.show');
 
     Route::get('/sales/invoices/{invoice}', [InvoiceDocumentController::class, 'show'])->middleware('permission:sales.view')
         ->whereNumber('invoice')->name('sales.invoices.show');

@@ -3,7 +3,7 @@ import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect,
 
 type Register = { id: number; name: string; code: string; location_id: number };
 type Session = { id: number; register_id: number; opened_at: string };
-type Customer = { id: number; display_name: string; account_number: string | null };
+type Customer = { id: number; display_name: string; account_number: string | null; phone?: string | null; email?: string | null; purchase_count?: number; last_purchase_at?: string | null; history_url?: string };
 type Tender = { id: number; name: string; type: string; reference_required: boolean };
 type Serial = { id: number; location_id: number; serial: string };
 type Item = {
@@ -20,8 +20,8 @@ type Item = {
     brand_name?: string | null;
 };
 type Category = { id: number; name: string; item_count: number };
-type Permissions = { allow_override: boolean; allow_discount: boolean; allow_charge: boolean; allow_credit: boolean; can_reprint: boolean };
-type Routes = Record<'quote' | 'complete' | 'carts' | 'hold' | 'completions' | 'customers' | 'credit_notes' | 'receipts' | 'sessions' | 'approvals' | 'items', string>;
+type Permissions = { allow_override: boolean; allow_discount: boolean; allow_charge: boolean; allow_credit: boolean; can_reprint: boolean; can_register_customer?: boolean };
+type Routes = Record<'quote' | 'complete' | 'carts' | 'hold' | 'completions' | 'customers' | 'credit_notes' | 'receipts' | 'sessions' | 'approvals' | 'items' | 'customer_search' | 'customer_register' | 'customer_pages', string>;
 type Bootstrap = {
     currency: string;
     registers: Register[];
@@ -129,7 +129,13 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     const [messageTone, setMessageTone] = useState<'success' | 'error'>('success');
     const [busy, setBusy] = useState(false);
     const scanRef = useRef<HTMLInputElement>(null);
-    const customerRef = useRef<HTMLSelectElement>(null);
+    const customerRef = useRef<HTMLInputElement>(null);
+    const [customer, setCustomer] = useState<Customer | null>(null);
+    const [customerQuery, setCustomerQuery] = useState('');
+    const [customerResults, setCustomerResults] = useState<Customer[]>([]);
+    const [customerOpen, setCustomerOpen] = useState(false);
+    const [customerActive, setCustomerActive] = useState(-1);
+    const [registering, setRegistering] = useState<{ name: string; phone: string; email: string; error: string; busy: boolean } | null>(null);
 
     const register = bootstrap.registers.find((entry) => entry.id === registerId);
     const session = bootstrap.sessions.find((entry) => entry.register_id === registerId);
@@ -201,6 +207,24 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         if (!customerId) return;
         axios.get(`${routes.customers}/${customerId}/funds`).then((response) => setFunds(response.data.data)).catch(() => setFunds(null));
     }, [customerId, routes.customers]);
+
+    // Customer lookup by name, account number or mobile number.
+    useEffect(() => {
+        const term = customerQuery.trim();
+        setCustomerActive(-1);
+        if (term.length < 2) { setCustomerResults([]); return; }
+        const controller = new AbortController();
+        const timer = window.setTimeout(async () => {
+            try {
+                const response = await axios.get(routes.customer_search, { params: { q: term }, signal: controller.signal });
+                setCustomerResults(response.data.data);
+                setCustomerOpen(true);
+            } catch (error) {
+                if (!axios.isCancel(error)) setCustomerResults([]);
+            }
+        }, 200);
+        return () => { window.clearTimeout(timer); controller.abort(); };
+    }, [customerQuery, routes.customer_search]);
 
     // Live suggestions while typing (FR-POS-01). A scanner's Enter is still handled by scanItem on the exact code.
     useEffect(() => {
@@ -282,6 +306,9 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         setHeldCartId(null);
         setRecallIssues(null);
         setCustomerId(null);
+        setCustomer(null);
+        setCustomerQuery('');
+        setRegistering(null);
     };
 
     const available = (item: Item) => Number(item.availability[String(registerId)] ?? 0);
@@ -360,6 +387,47 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     };
     const inCart = (item: Item) => lines.filter((line) => line.item.id === item.id).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
 
+    const chooseCustomer = (chosen: Customer | null) => {
+        setCustomer(chosen);
+        setCustomerId(chosen?.id ?? null);
+        setCustomerQuery('');
+        setCustomerResults([]);
+        setCustomerOpen(false);
+        setRegistering(null);
+        if (!chosen) window.setTimeout(() => customerRef.current?.focus(), 0);
+    };
+    const startRegistering = () => {
+        const term = customerQuery.trim();
+        const looksLikePhone = /^[0-9+()\-\s]{3,}$/.test(term);
+        setRegistering({ name: looksLikePhone ? '' : term, phone: looksLikePhone ? term : '', email: '', error: '', busy: false });
+        setCustomerOpen(false);
+    };
+    const registerCustomer = async (event: FormEvent) => {
+        event.preventDefault();
+        if (!registering || registering.busy) return;
+        setRegistering({ ...registering, busy: true, error: '' });
+        try {
+            const response = await axios.post(routes.customer_register, { name: registering.name, phone: registering.phone, email: registering.email || null });
+            chooseCustomer(response.data.data);
+            notify(`${response.data.data.display_name} is registered and added to this sale.`);
+        } catch (error) {
+            const code = axios.isAxiosError(error) ? (error.response?.data as { code?: string })?.code : undefined;
+            setRegistering({ ...registering, busy: false, error: errorMessage(error, 'The customer could not be registered.') });
+            if (code === 'customer_phone_exists') setCustomerQuery(registering.phone);
+        }
+    };
+    const onCustomerKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        const options = customerResults.length;
+        if (event.key === 'ArrowDown' && options) { event.preventDefault(); setCustomerOpen(true); setCustomerActive((index) => (index + 1) % options); }
+        if (event.key === 'ArrowUp' && options) { event.preventDefault(); setCustomerActive((index) => (index <= 0 ? options : index) - 1); }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            if (customerActive >= 0 && customerResults[customerActive]) chooseCustomer(customerResults[customerActive]);
+            else if (customerResults.length === 1) chooseCustomer(customerResults[0]);
+        }
+        if (event.key === 'Escape') { setCustomerOpen(false); setCustomerActive(-1); }
+    };
+
     const updateLine = (key: string, change: Partial<CartLine>) => setLines((current) => current.map((line) => line.key === key ? { ...line, ...change } : line));
 
     const hold = async () => {
@@ -398,6 +466,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
             resetSale();
             setLines(recalled);
             setCustomerId(data.cart.customer_id ?? null);
+            setCustomer(bootstrap.customers.find((entry) => entry.id === data.cart.customer_id) ?? (data.cart.customer_id ? { id: data.cart.customer_id, display_name: `Customer #${data.cart.customer_id}`, account_number: null } : null));
             const docDiscount = data.document_discount as { method: 'percentage' | 'amount'; percentage?: string; amount_minor?: number } | null;
             setDocumentDiscount(docDiscount ? { method: docDiscount.method, value: docDiscount.method === 'percentage' ? String(docDiscount.percentage ?? '') : toMajor(docDiscount.amount_minor ?? 0) } : null);
             setHeldCartId(cartId);
@@ -569,21 +638,60 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                 </div>
             </section>}
 
-            <section className="app-panel">
+            <section className="app-panel overflow-visible">
                 <div className="grid gap-4 p-4 sm:grid-cols-2">
                     <label className="app-label" htmlFor="pos-register">Register
                         <select id="pos-register" value={registerId} onChange={(event) => { setRegisterId(Number(event.target.value)); resetSale(); }} className="app-input">
                             {bootstrap.registers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.code})</option>)}
                         </select>
                     </label>
-                    <label className="app-label" htmlFor="pos-customer">Customer <span className="font-normal text-[var(--app-muted)]">(F4)</span>
-                        <select id="pos-customer" ref={customerRef} value={customerId ?? ''} onChange={(event) => setCustomerId(event.target.value ? Number(event.target.value) : null)} className="app-input">
-                            <option value="">Walk-in customer</option>
-                            {bootstrap.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.display_name}{customer.account_number ? ` · ${customer.account_number}` : ''}</option>)}
-                        </select>
-                    </label>
+                    <div className="app-label">
+                        <label htmlFor="pos-customer">Customer <span className="font-normal text-slate-500 dark:text-slate-400">(F4)</span></label>
+                        {customer ? <div className="mt-1 flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 dark:border-blue-800 dark:bg-blue-950/40">
+                            <span className="min-w-0">
+                                <span className="block truncate font-semibold">{customer.display_name}</span>
+                                <span className="block truncate text-xs font-normal text-slate-600 dark:text-slate-300">{[customer.phone, customer.account_number].filter(Boolean).join(' · ') || 'No mobile number recorded'}</span>
+                            </span>
+                            <span className="flex shrink-0 gap-2 text-sm font-semibold">
+                                <a className="app-link" href={`${routes.customer_pages}/${customer.id}`} target="_blank" rel="noopener">History</a>
+                                <button type="button" className="app-link" onClick={() => chooseCustomer(null)}>Change</button>
+                            </span>
+                        </div> : <div className="relative mt-1">
+                            <input id="pos-customer" ref={customerRef} value={customerQuery} onChange={(event) => setCustomerQuery(event.target.value)} onKeyDown={onCustomerKey}
+                                onFocus={() => { if (customerResults.length) setCustomerOpen(true); }} onBlur={() => window.setTimeout(() => setCustomerOpen(false), 150)}
+                                placeholder="Walk-in · search name or mobile number" className="app-input mt-0 w-full" autoComplete="off"
+                                role="combobox" aria-autocomplete="list" aria-expanded={customerOpen && customerQuery.trim().length >= 2} aria-controls="pos-customer-results"
+                                aria-activedescendant={customerActive >= 0 ? `pos-customer-${customerResults[customerActive]?.id}` : undefined}/>
+                            {customerOpen && customerQuery.trim().length >= 2 && <ul id="pos-customer-results" role="listbox" aria-label="Matching customers"
+                                className="absolute inset-x-0 top-full z-40 mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white text-sm font-normal shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                {customerResults.map((entry, index) => <li key={entry.id} id={`pos-customer-${entry.id}`} role="option" aria-selected={index === customerActive}
+                                    onMouseDown={(event) => { event.preventDefault(); chooseCustomer(entry); }} onMouseEnter={() => setCustomerActive(index)}
+                                    className={`cursor-pointer px-3 py-2 ${index === customerActive ? 'bg-blue-50 dark:bg-blue-950/50' : ''}`}>
+                                    <span className="block font-semibold">{entry.display_name}</span>
+                                    <span className="block text-xs text-slate-500 dark:text-slate-400">{[entry.phone, entry.account_number, entry.purchase_count ? `${entry.purchase_count} purchase(s)` : 'no purchases yet'].filter(Boolean).join(' · ')}</span>
+                                </li>)}
+                                {!customerResults.length && <li className="px-3 py-2 text-slate-500 dark:text-slate-400">No customer found.</li>}
+                                {permissions.can_register_customer && <li role="option" aria-selected={false} onMouseDown={(event) => { event.preventDefault(); startRegistering(); }}
+                                    className="cursor-pointer border-t border-slate-200 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-50 dark:border-slate-700 dark:text-blue-300 dark:hover:bg-blue-950/50">+ Register “{customerQuery.trim()}” as a new customer</li>}
+                            </ul>}
+                            {permissions.can_register_customer && !registering && <button type="button" className="app-link mt-1 text-sm" onClick={startRegistering}>+ New customer</button>}
+                        </div>}
+                    </div>
+                    {registering && <form onSubmit={registerCustomer} className="space-y-3 rounded-lg border border-blue-300 p-3 sm:col-span-2 dark:border-blue-800" aria-label="Register a new customer">
+                        <p className="text-sm font-semibold">Register a new customer <span className="font-normal text-slate-500 dark:text-slate-400">— their name and mobile number will print on the receipt.</span></p>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <label className="app-label">Full name (required)<input className="app-input" required minLength={2} maxLength={160} autoFocus value={registering.name} onChange={(event) => setRegistering({ ...registering, name: event.target.value })}/></label>
+                            <label className="app-label">Mobile number (required)<input className="app-input" required inputMode="tel" maxLength={30} value={registering.phone} placeholder="077 123 4567" onChange={(event) => setRegistering({ ...registering, phone: event.target.value })}/></label>
+                            <label className="app-label">Email (optional)<input className="app-input" type="email" maxLength={190} value={registering.email} onChange={(event) => setRegistering({ ...registering, email: event.target.value })}/></label>
+                        </div>
+                        {registering.error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">✕ {registering.error}</p>}
+                        <div className="flex gap-2">
+                            <button className="app-button-primary" disabled={registering.busy}>{registering.busy ? 'Saving…' : 'Save and use for this sale'}</button>
+                            <button type="button" className="app-button-secondary" onClick={() => setRegistering(null)}>Cancel</button>
+                        </div>
+                    </form>}
                 </div>
-                <div className={`flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-sm font-semibold ${session ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-amber-200 bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100'}`}>
+                <div className={`flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t px-4 py-2 text-sm font-semibold ${session ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-amber-200 bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100'}`}>
                     <span>{session ? `✓ Cash session #${session.id} open since ${new Date(session.opened_at).toLocaleTimeString()}` : '! No open cash session for this register. You can build and hold carts, but not take payment.'}</span>
                     <a className="app-link" href={session ? `${routes.sessions}/${session.id}` : routes.sessions}>{session ? 'View session' : 'Open a session'}</a>
                 </div>
