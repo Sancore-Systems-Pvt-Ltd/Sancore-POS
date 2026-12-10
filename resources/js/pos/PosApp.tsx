@@ -884,7 +884,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                             {tender?.type === 'cash' && <label className="block text-xs text-slate-300">Cash received (for change)
                                 <input inputMode="decimal" value={row.tendered} onChange={(event) => setTenderRows((rows) => rows.map((entry) => entry.key === row.key ? { ...entry, tendered: event.target.value } : entry))} className={inputDark} placeholder={row.amount || '0.00'}/>
                             </label>}
-                            {tender?.reference_required && <label className="block text-xs text-slate-300">Authorisation or transfer reference (required)
+                            {Boolean(tender?.reference_required) && <label className="block text-xs text-slate-300">Authorisation or transfer reference (required)
                                 <input value={row.reference} maxLength={160} onChange={(event) => setTenderRows((rows) => rows.map((entry) => entry.key === row.key ? { ...entry, reference: event.target.value } : entry))} className={inputDark}/>
                             </label>}
                         </div>;

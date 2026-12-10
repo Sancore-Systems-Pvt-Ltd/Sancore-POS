@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Domain\Identity\Enums\RoleCode;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,17 @@ final class DemoShopSeeder extends Seeder
             $user = $shop[$key];
             DB::table('users')->where('id', $user->id)->update([
                 'name' => $name, 'email' => $email, 'password' => Hash::make('password'), 'active' => true,
+            ]);
+        }
+
+        // An owner account for business setup, team and access, and the audit log.
+        if (! DB::table('users')->where('email', 'admin@sancore.test')->exists()) {
+            $admin = User::factory()->create([
+                'name' => 'Shop Owner (Administrator)', 'email' => 'admin@sancore.test', 'password' => Hash::make('password'), 'active' => true,
+            ]);
+            DB::table('role_assignments')->insert([
+                'user_id' => $admin->id, 'role_id' => DB::table('roles')->where('code', RoleCode::Administrator->value)->value('id'),
+                'assigned_by' => null, 'assigned_at' => now(),
             ]);
         }
 
