@@ -12,7 +12,7 @@ final class CustomerHistoryController extends Controller
 {
     public function index(Request $request, CustomerDirectory $directory): View
     {
-        $search = trim((string) $request->validate(['q' => ['sometimes', 'nullable', 'string', 'max:120']])['q'] ?? '');
+        $search = trim((string) ($request->validate(['q' => ['sometimes', 'nullable', 'string', 'max:120']])['q'] ?? ''));
 
         return view('customers.index', ['customers' => $directory->paginate($search), 'search' => $search]);
     }

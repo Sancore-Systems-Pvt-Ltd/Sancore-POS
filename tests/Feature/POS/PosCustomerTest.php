@@ -54,6 +54,7 @@ final class PosCustomerTest extends TestCase
         $this->actingAs($f['cashier'])->get('/pos/receipts/'.$sale['invoice_id'])->assertOk()
             ->assertSee('Ruwani Fernando')->assertSee('Tel: 0771234567');
 
+        $this->actingAs($f['cashier'])->get('/customers')->assertOk()->assertSee('Ruwani Fernando');
         $this->actingAs($f['cashier'])->get('/customers?q=0771234567')->assertOk()->assertSee('Ruwani Fernando')->assertDontSee('Nimal Perera');
         $history = $this->actingAs($f['cashier'])->get('/customers/'.$customer['id'])->assertOk()
             ->assertSee($sale['invoice_number'])->assertSee('Wireless mouse')->assertDontSee('USB keyboard');

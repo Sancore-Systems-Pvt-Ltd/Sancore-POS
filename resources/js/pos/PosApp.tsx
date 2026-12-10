@@ -53,7 +53,8 @@ type Quote = {
     payable_minor: number;
     lines: QuoteLine[];
 };
-type TenderRow = { key: string; tenderId: number; amount: string; tendered: string; reference: string };
+/** auto: the amount follows the amount payable until the cashier types their own. */
+type TenderRow = { key: string; tenderId: number; amount: string; tendered: string; reference: string; auto?: boolean };
 type Funds = {
     credit: { eligible: boolean; on_hold: boolean; limit_minor: number; balance_minor: number; available_minor: number };
     advances: { id: number; number: string; available_minor: number }[];
@@ -109,7 +110,8 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     const [quote, setQuote] = useState<Quote | null>(null);
     const [quoteError, setQuoteError] = useState('');
     const [quoting, setQuoting] = useState(false);
-    const [tenderRows, setTenderRows] = useState<TenderRow[]>(() => [{ key: uid(), tenderId: bootstrap.tenders[0]?.id ?? 0, amount: '', tendered: '', reference: '' }]);
+    const defaultTenderId = (bootstrap.tenders.find((entry) => entry.type === 'cash') ?? bootstrap.tenders[0])?.id ?? 0;
+    const [tenderRows, setTenderRows] = useState<TenderRow[]>(() => [{ key: uid(), tenderId: defaultTenderId, amount: '', tendered: '', reference: '', auto: true }]);
     const [creditAmount, setCreditAmount] = useState('');
     const [creditApprovalId, setCreditApprovalId] = useState('');
     const [funds, setFunds] = useState<Funds | null>(null);
@@ -267,6 +269,11 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     useEffect(loadHeld, [loadHeld]);
 
     const payable = quote?.payable_minor ?? 0;
+    // A single payment line fills itself with the amount payable as items are added, until the cashier types over it.
+    useEffect(() => {
+        const amount = payable > 0 ? toMajor(payable) : '';
+        setTenderRows((rows) => rows.length === 1 && rows[0].auto && rows[0].amount !== amount ? [{ ...rows[0], amount }] : rows);
+    }, [payable]);
     const tenderMinor = tenderRows.map((row) => toMinor(row.amount));
     const isCash = (row: TenderRow) => bootstrap.tenders.find((entry) => entry.id === row.tenderId)?.type === 'cash';
     const otherApplied = tenderRows.reduce((sum, row, index) => isCash(row) ? sum : sum + (tenderMinor[index] ?? 0), 0)
@@ -307,7 +314,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         setLines([]);
         setDocumentDiscount(null);
         setDiscountApprovalId('');
-        setTenderRows([{ key: uid(), tenderId: bootstrap.tenders[0]?.id ?? 0, amount: '', tendered: '', reference: '' }]);
+        setTenderRows([{ key: uid(), tenderId: defaultTenderId, amount: '', tendered: '', reference: '', auto: true }]);
         setCreditAmount('');
         setCreditApprovalId('');
         setAdvanceUses([]);
@@ -885,7 +892,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                                     </select>
                                 </label>
                                 <label className="w-32 text-xs text-slate-300">Amount
-                                    <input inputMode="decimal" value={row.amount} onChange={(event) => setTenderRows((rows) => rows.map((entry) => entry.key === row.key ? { ...entry, amount: event.target.value } : entry))} className={inputDark} placeholder="0.00"/>
+                                    <input inputMode="decimal" value={row.amount} onChange={(event) => setTenderRows((rows) => rows.map((entry) => entry.key === row.key ? { ...entry, amount: event.target.value, auto: false } : entry))} className={inputDark} placeholder="0.00"/>
                                 </label>
                             </div>
                             <div className="flex flex-wrap gap-2 text-xs">
@@ -903,7 +910,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                     })}
                     {tenderRows.length < bootstrap.tenders.length && <button type="button" className="w-full rounded-lg border border-dashed border-slate-600 py-2 text-sm hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-400" onClick={() => {
                         const unused = bootstrap.tenders.find((tender) => !tenderRows.some((row) => row.tenderId === tender.id));
-                        if (unused) setTenderRows((rows) => [...rows, { key: uid(), tenderId: unused.id, amount: '', tendered: '', reference: '' }]);
+                        if (unused) setTenderRows((rows) => [...rows.map((entry) => ({ ...entry, auto: false })), { key: uid(), tenderId: unused.id, amount: '', tendered: '', reference: '' }]);
                     }}>+ Split with another method</button>}
                 </fieldset>
 

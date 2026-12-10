@@ -19,7 +19,7 @@
     @if($mine)
         <section class="app-panel border-emerald-200 dark:border-emerald-900">
             <div class="app-panel-header">
-                <div><p class="app-eyebrow">Your drawer</p><h2 class="app-section-title">Session #{{ $mine->id }} on {{ $mine->register_name }}</h2><p class="app-help">Opened {{ $mine->opened_at }} with {{ Money::format($mine->opening_cash_minor) }}.</p></div>
+                <div><p class="app-eyebrow">Your drawer</p><h2 class="app-section-title">Session #{{ $mine->id }} on {{ $mine->register_name }}</h2><p class="app-help">Opened {{ $mine->opened_at }} with {{ Money::format($mine->opening_cash_minor) }}. You can sell on this session until you count and close it under Manage drawer; a new session can be opened after that.</p></div>
                 <a href="{{ route('sessions.show', $mine->id) }}" class="app-button-primary">Manage drawer</a>
             </div>
         </section>
