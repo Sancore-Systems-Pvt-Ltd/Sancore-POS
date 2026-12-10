@@ -7,6 +7,7 @@ use App\Domain\Identity\Services\AuthorizationService;
 use App\Domain\Inventory\Services\InventoryLedger;
 use App\Domain\Payments\Services\CustomerFunds;
 use App\Domain\POS\Actions\PosService;
+use App\Domain\POS\Queries\PosCatalogue;
 use App\Domain\Pricing\Services\ExactMath;
 use App\Http\Controllers\Controller;
 use App\Models\User;
@@ -21,7 +22,7 @@ final class PosController extends Controller
 {
     public function __construct(private readonly AuthorizationService $authorization) {}
 
-    public function index(Request $request, InventoryLedger $inventory): View
+    public function index(Request $request, InventoryLedger $inventory, PosCatalogue $catalogue): View
     {
         $user = $request->user();
         $registerIds = DB::table('register_staff')->where('user_id', $user->id)->pluck('register_id');
@@ -44,8 +45,9 @@ final class PosController extends Controller
                 'quote' => route('pos.quote'), 'complete' => route('pos.complete'), 'carts' => route('pos.carts.index'),
                 'hold' => route('pos.carts.hold'), 'completions' => url('/pos/completions'), 'customers' => url('/pos/customers'),
                 'credit_notes' => route('pos.credit-notes'), 'receipts' => url('/pos/receipts'), 'sessions' => route('sessions.index'),
-                'approvals' => route('approvals.index'),
+                'approvals' => route('approvals.index'), 'items' => route('pos.items'),
             ],
+            'categories' => $catalogue->categories(),
             'items' => DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
                 ->where('variant.active', true)->where('item.active', true)->where('item.type', 'goods')
                 ->orderBy('variant.sku')->get(['variant.id', 'variant.sku', 'variant.tracking_mode', 'variant.sales_price_minor', 'item.name'])
@@ -62,6 +64,28 @@ final class PosController extends Controller
         ];
 
         return view('pos.index', compact('bootstrap'));
+    }
+
+    /** Item picker and live search, priced and stocked for the chosen register's location. */
+    public function items(Request $request, PosCatalogue $catalogue): JsonResponse
+    {
+        $data = $request->validate([
+            'register_id' => ['required', 'integer'],
+            'q' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'category_id' => ['sometimes', 'nullable', 'integer', 'exists:categories,id'],
+            'in_stock' => ['sometimes', 'boolean'],
+            'limit' => ['sometimes', 'integer', 'min:1', 'max:'.PosCatalogue::MAX_LIMIT],
+        ]);
+        $register = DB::table('registers as register')
+            ->join('register_staff as staff', 'staff.register_id', '=', 'register.id')
+            ->where('register.id', $data['register_id'])->where('staff.user_id', $request->user()->id)
+            ->where('register.active', true)->first(['register.id', 'register.location_id']);
+        abort_if($register === null, 404);
+
+        $result = $catalogue->search($register, (string) ($data['q'] ?? ''), isset($data['category_id']) ? (int) $data['category_id'] : null,
+            (bool) ($data['in_stock'] ?? false), (int) ($data['limit'] ?? 24));
+
+        return response()->json(['data' => $result['items'], 'meta' => ['has_more' => $result['has_more']]]);
     }
 
     public function carts(Request $request, PosService $pos): JsonResponse

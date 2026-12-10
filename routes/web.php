@@ -302,6 +302,7 @@ Route::prefix('pos')->name('pos.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
         Route::get('/', [PosController::class, 'index'])->middleware('permission:pos.view')->name('index');
+        Route::get('/items', [PosController::class, 'items'])->middleware('permission:pos.view')->name('items');
         Route::get('/carts', [PosController::class, 'carts'])->middleware('permission:pos.cart.manage')->name('carts.index');
         Route::post('/carts', [PosController::class, 'hold'])->middleware('permission:pos.cart.manage')->name('carts.hold');
         Route::get('/carts/{cart}', [PosController::class, 'recall'])->middleware('permission:pos.cart.manage')->whereNumber('cart')->name('carts.recall');

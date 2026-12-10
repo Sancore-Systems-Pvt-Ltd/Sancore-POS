@@ -15,9 +15,13 @@ type Item = {
     identifiers: string[];
     availability: Record<string, string>;
     serials: Serial[];
+    category_id?: number;
+    category_name?: string;
+    brand_name?: string | null;
 };
+type Category = { id: number; name: string; item_count: number };
 type Permissions = { allow_override: boolean; allow_discount: boolean; allow_charge: boolean; allow_credit: boolean; can_reprint: boolean };
-type Routes = Record<'quote' | 'complete' | 'carts' | 'hold' | 'completions' | 'customers' | 'credit_notes' | 'receipts' | 'sessions' | 'approvals', string>;
+type Routes = Record<'quote' | 'complete' | 'carts' | 'hold' | 'completions' | 'customers' | 'credit_notes' | 'receipts' | 'sessions' | 'approvals' | 'items', string>;
 type Bootstrap = {
     currency: string;
     registers: Register[];
@@ -25,6 +29,7 @@ type Bootstrap = {
     customers: Customer[];
     tenders: Tender[];
     items: Item[];
+    categories: Category[];
     permissions: Permissions;
     routes: Routes;
 };
@@ -90,6 +95,17 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     const [discountApprovalId, setDiscountApprovalId] = useState('');
     const [scan, setScan] = useState('');
     const [choices, setChoices] = useState<Item[]>([]);
+    const [suggestions, setSuggestions] = useState<Item[]>([]);
+    const [suggestOpen, setSuggestOpen] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(-1);
+    const [gridItems, setGridItems] = useState<Item[]>([]);
+    const [gridCategory, setGridCategory] = useState<number | null>(null);
+    const [inStockOnly, setInStockOnly] = useState(true);
+    const [gridLimit, setGridLimit] = useState(24);
+    const [gridHasMore, setGridHasMore] = useState(false);
+    const [gridLoading, setGridLoading] = useState(false);
+    const [gridError, setGridError] = useState('');
+    const [stockVersion, setStockVersion] = useState(0);
     const [quote, setQuote] = useState<Quote | null>(null);
     const [quoteError, setQuoteError] = useState('');
     const [quoting, setQuoting] = useState(false);
@@ -186,6 +202,40 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         axios.get(`${routes.customers}/${customerId}/funds`).then((response) => setFunds(response.data.data)).catch(() => setFunds(null));
     }, [customerId, routes.customers]);
 
+    // Live suggestions while typing (FR-POS-01). A scanner's Enter is still handled by scanItem on the exact code.
+    useEffect(() => {
+        const term = scan.trim();
+        setActiveIndex(-1);
+        if (term.length < 2 || !registerId) {
+            setSuggestions([]);
+            setSuggestOpen(false);
+            return;
+        }
+        const controller = new AbortController();
+        const timer = window.setTimeout(async () => {
+            try {
+                const response = await axios.get(routes.items, { params: { register_id: registerId, q: term, limit: 8 }, signal: controller.signal });
+                setSuggestions(response.data.data);
+                setSuggestOpen(true);
+            } catch (error) {
+                if (!axios.isCancel(error)) setSuggestions([]);
+            }
+        }, 180);
+        return () => { window.clearTimeout(timer); controller.abort(); };
+    }, [scan, registerId, routes.items]);
+
+    // Pick-from grid: availability is for the selected register's location and refreshes after each sale.
+    useEffect(() => {
+        if (!registerId) return;
+        const controller = new AbortController();
+        setGridLoading(true);
+        axios.get(routes.items, { params: { register_id: registerId, category_id: gridCategory ?? undefined, in_stock: inStockOnly ? 1 : 0, limit: gridLimit }, signal: controller.signal })
+            .then((response) => { setGridItems(response.data.data); setGridHasMore(Boolean(response.data.meta?.has_more)); setGridError(''); })
+            .catch((error) => { if (!axios.isCancel(error)) setGridError(errorMessage(error, 'Items could not be loaded.')); })
+            .finally(() => { if (!controller.signal.aborted) setGridLoading(false); });
+        return () => controller.abort();
+    }, [registerId, gridCategory, inStockOnly, gridLimit, stockVersion, routes.items]);
+
     const loadHeld = useCallback(() => {
         if (!registerId) return;
         axios.get(routes.carts, { params: { register_id: registerId } }).then((response) => setHeldCarts(response.data.data)).catch(() => setHeldCarts([]));
@@ -261,6 +311,8 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         });
         setScan('');
         setChoices([]);
+        setSuggestions([]);
+        setSuggestOpen(false);
         setMessage('');
         scanRef.current?.focus();
     };
@@ -269,6 +321,10 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         event.preventDefault();
         const normalized = scan.trim().toUpperCase();
         if (!normalized) return;
+        if (activeIndex >= 0 && suggestions[activeIndex]) {
+            add(suggestions[activeIndex]);
+            return;
+        }
         const serialMatch = bootstrap.items.flatMap((item) => item.serials
             .filter((serial) => serial.serial.toUpperCase() === normalized && serial.location_id === register?.location_id)
             .map((serial) => ({ item, serial })));
@@ -295,6 +351,14 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         setChoices(searched.slice(0, 12));
         notify(searched.length ? 'Choose an item from the search results.' : 'No item matches that barcode, serial, SKU or name.', 'error');
     };
+
+    const onSearchKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (!suggestOpen || !suggestions.length) return;
+        if (event.key === 'ArrowDown') { event.preventDefault(); setActiveIndex((index) => (index + 1) % suggestions.length); }
+        if (event.key === 'ArrowUp') { event.preventDefault(); setActiveIndex((index) => (index <= 0 ? suggestions.length : index) - 1); }
+        if (event.key === 'Escape') { event.preventDefault(); setSuggestOpen(false); setActiveIndex(-1); }
+    };
+    const inCart = (item: Item) => lines.filter((line) => line.item.id === item.id).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
 
     const updateLine = (key: string, change: Partial<CartLine>) => setLines((current) => current.map((line) => line.key === key ? { ...line, ...change } : line));
 
@@ -368,6 +432,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         setLastSale(result);
         resetSale();
         loadHeld();
+        setStockVersion((version) => version + 1);
         notify(`${result.replayed ? 'Sale already recorded' : 'Sale completed'}: ${result.invoice_number}.${result.change_minor ? ` Give change ${money(result.change_minor)}.` : ''}`);
         scanRef.current?.focus();
     };
@@ -525,19 +590,74 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
             </section>
 
             <section className="app-panel">
-                <div className="app-panel-header"><div><p className="app-eyebrow">Find items</p><h2 className="app-section-title">Scan or search <span className="text-sm font-normal text-[var(--app-muted)]">(F2)</span></h2></div></div>
+                <div className="app-panel-header"><div><p className="app-eyebrow">Find items</p><h2 className="app-section-title">Scan, search or pick <span className="text-sm font-normal text-[var(--app-muted)]">(F2)</span></h2></div></div>
                 <div className="p-4">
                     <form onSubmit={scanItem} className="flex gap-2">
-                        <label className="sr-only" htmlFor="pos-item-search">Barcode, serial, SKU or item name</label>
-                        <input id="pos-item-search" ref={scanRef} autoFocus value={scan} onChange={(event) => setScan(event.target.value)} placeholder="Scan barcode or serial, enter SKU, or type a name" className="app-input mt-0 min-w-0 flex-1" autoComplete="off"/>
+                        <div className="relative min-w-0 flex-1">
+                            <label className="sr-only" htmlFor="pos-item-search">Barcode, serial, SKU or item name</label>
+                            <input id="pos-item-search" ref={scanRef} autoFocus value={scan} onChange={(event) => setScan(event.target.value)} onKeyDown={onSearchKey}
+                                onFocus={() => { if (suggestions.length) setSuggestOpen(true); }} onBlur={() => window.setTimeout(() => setSuggestOpen(false), 150)}
+                                placeholder="Scan barcode or serial, enter SKU, or type a name" className="app-input mt-0 w-full" autoComplete="off"
+                                role="combobox" aria-autocomplete="list" aria-expanded={suggestOpen && suggestions.length > 0} aria-controls="pos-suggestions"
+                                aria-activedescendant={activeIndex >= 0 ? `pos-suggestion-${suggestions[activeIndex]?.id}` : undefined}/>
+                            {suggestOpen && scan.trim().length >= 2 && <ul id="pos-suggestions" role="listbox" aria-label="Suggested items"
+                                className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                {suggestions.length ? suggestions.map((item, index) => <li key={item.id} id={`pos-suggestion-${item.id}`} role="option" aria-selected={index === activeIndex} aria-disabled={available(item) <= 0}
+                                    onMouseDown={(event) => { event.preventDefault(); add(item); }} onMouseEnter={() => setActiveIndex(index)}
+                                    className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${index === activeIndex ? 'bg-blue-50 dark:bg-blue-950/50' : ''} ${available(item) <= 0 ? 'opacity-60' : ''}`}>
+                                    <span className="min-w-0"><span className="block truncate font-semibold">{item.name}</span>
+                                        <span className="block truncate text-xs text-[var(--app-muted)]">{item.sku}{item.brand_name ? ` · ${item.brand_name}` : ''}{item.category_name ? ` · ${item.category_name}` : ''}</span></span>
+                                    <span className="shrink-0 text-right"><span className="block font-bold tabular-nums">{money(item.sales_price_minor)}</span>
+                                        <span className={`block text-xs ${available(item) > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}`}>{available(item) > 0 ? `✓ ${available(item)} in stock` : '✕ Out of stock'}</span></span>
+                                </li>) : <li className="px-3 py-2 text-sm text-[var(--app-muted)]">No matching items.</li>}
+                            </ul>}
+                        </div>
                         <button className="app-button-primary shrink-0">Add</button>
                     </form>
+                    <p className="app-help mt-1">Type two or more letters for suggestions. Use ↑ ↓ and Enter to pick, Esc to close.</p>
                     {choices.length > 0 && <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Matching items">
                         {choices.map((item) => <li key={item.id}><button type="button" onClick={() => add(item)} disabled={available(item) <= 0} className="w-full rounded-lg border border-[var(--app-border)] p-3 text-left hover:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50">
                             <span className="block font-semibold">{item.name}</span>
                             <span className="text-xs text-[var(--app-muted)]">{item.sku} · {money(item.sales_price_minor)} · {available(item) > 0 ? `${available(item)} available` : 'Out of stock'}</span>
                         </button></li>)}
                     </ul>}
+
+                    <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-700">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter items by category">
+                                {[{ id: null as number | null, name: 'All items', item_count: 0 }, ...bootstrap.categories].map((category) => <button key={category.id ?? 'all'} type="button"
+                                    aria-pressed={gridCategory === category.id} onClick={() => { setGridCategory(category.id); setGridLimit(24); }}
+                                    className={`rounded-full border px-3 py-1 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 ${gridCategory === category.id ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 hover:border-blue-400 dark:border-slate-600'}`}>
+                                    {category.name}{category.id !== null ? <span className="ml-1 font-normal opacity-80">({category.item_count})</span> : null}
+                                </button>)}
+                            </div>
+                            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={inStockOnly} onChange={(event) => { setInStockOnly(event.target.checked); setGridLimit(24); }}/>In stock only</label>
+                        </div>
+                        {gridError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">✕ {gridError}</p>}
+                        <ul className="mt-3 grid max-h-[30rem] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 2xl:grid-cols-4" aria-label="Available items" aria-busy={gridLoading}>
+                            {gridItems.map((item) => {
+                                const stock = available(item);
+                                const count = inCart(item);
+                                return <li key={item.id}><button type="button" onClick={() => add(item)} disabled={stock <= 0}
+                                    title={`${item.name} · ${item.sku}`}
+                                    className="relative flex h-full w-full flex-col rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900 text-left transition hover:border-blue-400 hover:shadow focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
+                                    {count > 0 && <span className="absolute right-2 top-2 rounded-full bg-blue-600 px-2 text-xs font-bold text-white" aria-label={`${count} in cart`}>×{count}</span>}
+                                    <span className="text-[0.7rem] font-semibold uppercase tracking-wide text-[var(--app-muted)]">{item.brand_name ?? item.category_name ?? ''}</span>
+                                    <span className="mt-0.5 line-clamp-2 pr-6 text-sm font-semibold leading-snug">{item.name}</span>
+                                    <span className="mt-auto pt-2 text-xs text-[var(--app-muted)]">{item.sku}{item.tracking_mode === 'serialized' ? ' · serial' : ''}</span>
+                                    <span className="flex items-end justify-between gap-2">
+                                        <span className="font-bold tabular-nums">{money(item.sales_price_minor)}</span>
+                                        <span className={`text-xs font-semibold ${stock > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}`}>{stock > 0 ? `✓ ${stock}` : '✕ None'}</span>
+                                    </span>
+                                </button></li>;
+                            })}
+                        </ul>
+                        {!gridLoading && !gridItems.length && !gridError && <p className="app-empty">No items {inStockOnly ? 'in stock ' : ''}in this category.</p>}
+                        <div className="mt-2 flex items-center justify-between text-sm text-[var(--app-muted)]">
+                            <span aria-live="polite">{gridLoading ? 'Loading items…' : `${gridItems.length} item(s) shown`}</span>
+                            {gridHasMore && <button type="button" className="app-link" onClick={() => setGridLimit((limit) => Math.min(60, limit + 24))} disabled={gridLimit >= 60}>{gridLimit >= 60 ? 'Search to narrow the list' : 'Show more'}</button>}
+                        </div>
+                    </div>
                 </div>
             </section>
 

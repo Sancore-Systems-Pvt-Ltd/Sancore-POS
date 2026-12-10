@@ -39,5 +39,7 @@ final class DemoShopSeeder extends Seeder
                 'name' => $name, 'email' => $email, 'password' => Hash::make('password'), 'active' => true,
             ]);
         }
+
+        $this->call(DemoCatalogueSeeder::class);
     }
 }
