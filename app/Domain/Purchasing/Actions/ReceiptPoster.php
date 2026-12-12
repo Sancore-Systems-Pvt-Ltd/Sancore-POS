@@ -2,6 +2,7 @@
 
 namespace App\Domain\Purchasing\Actions;
 
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Pricing\Services\ExactMath;
 use App\Domain\Purchasing\Services\PurchasingAudit;
 use App\Models\User;
@@ -10,7 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 final class ReceiptPoster
 {
-    public function __construct(private readonly PurchasingAudit $audit) {}
+    public function __construct(
+        private readonly PurchasingAudit $audit,
+        private readonly PeriodGuard $periods,
+    ) {}
 
     public function post(User $actor, int $receiptId, string $postingKey): void
     {
@@ -26,6 +30,7 @@ final class ReceiptPoster
             if ($receipt->status !== 'draft') {
                 throw new BusinessRuleException('Only a draft receipt can be posted.', 'receipt_not_draft');
             }
+            $this->periods->assertOpen((string) $receipt->receipt_date);
             if (DB::table('receipt_overage_approvals as approval')
                 ->join('goods_receipt_lines as line', 'line.id', '=', 'approval.goods_receipt_line_id')
                 ->where('line.goods_receipt_id', $receiptId)->where('approval.status', '!=', 'approved')->exists()) {
@@ -111,6 +116,7 @@ final class ReceiptPoster
             if ($receipt->status !== 'posted') {
                 throw new BusinessRuleException('Only a posted receipt can be reversed.', 'receipt_not_posted');
             }
+            $this->periods->assertOpen(now()->toDateString());
             $lines = DB::table('goods_receipt_lines')->where('goods_receipt_id', $receiptId)->lockForUpdate()->get();
             foreach ($lines as $line) {
                 $layer = DB::table('inventory_cost_layers')->where('goods_receipt_line_id', $line->id)->lockForUpdate()->first();

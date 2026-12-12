@@ -41,6 +41,12 @@ class SetupSessionController
         ]);
 
         if (! Auth::attemptWhen($credentials, fn (User $user) => $user->active)) {
+            // FR-ADM-03: failed sign-ins are audited with the account identity only, never the password.
+            $subject = User::query()->whereRaw('LOWER(email) = ?', [mb_strtolower($credentials['email'])])->value('id');
+            $this->audit->record(null, 'authentication_failed', $subject === null ? null : (int) $subject, [
+                'email' => mb_strtolower($credentials['email']), 'ip' => $request->ip(),
+            ]);
+
             throw ValidationException::withMessages([
                 'email' => 'The email or password is incorrect, or this account is inactive.',
             ]);

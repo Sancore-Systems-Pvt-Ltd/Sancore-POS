@@ -28,23 +28,124 @@ final class SalesService
     public function createOrder(User $actor, array $data): int
     {
         return DB::transaction(function () use ($actor, $data): int {
-            $customer = DB::table('customers')->where('id', $data['customer_id'])->where('active', true)->lockForUpdate()->first();
-            $location = DB::table('locations')->where('id', $data['location_id'])->where('active', true)->lockForUpdate()->first();
-            if ($customer === null || $location === null) {
-                throw new BusinessRuleException('Choose an active customer and location.', 'invalid_sales_order_scope');
-            }
+            [$customer, $location, $address] = $this->orderScope($data);
             $calculation = $this->calculate($data);
-            $id = DB::table('sales_orders')->insertGetId([
+            $id = DB::table('sales_orders')->insertGetId($this->orderHeader($data, $calculation, $address) + [
                 'location_id' => $location->id, 'customer_id' => $customer->id, 'status' => 'draft',
-                'order_date' => $data['order_date'], 'expected_date' => $data['expected_date'] ?? null,
-                'currency' => $calculation['currency'], 'customer_reference' => $data['customer_reference'] ?? null,
-                'delivery_details' => $data['delivery_details'] ?? null, 'total_minor' => $calculation['payable_minor'],
-                'created_by' => $actor->id, 'created_at' => now(), 'updated_at' => now(),
+                'created_by' => $actor->id, 'created_at' => now(),
             ]);
             $this->insertOrderLines($id, $calculation);
-            $this->audit->record($actor->id, 'SAL', 'sales_order_created', 'sales_order', $id);
+            $this->audit->record($actor->id, 'SAL', 'sales_order_created', 'sales_order', $id, ['total_minor' => $calculation['payable_minor']]);
 
             return $id;
+        }, 3);
+    }
+
+    /** Draft orders may be edited freely; confirmed orders are changed only by cancellation (FR-SAL-01). */
+    public function updateOrder(User $actor, int $orderId, array $data): void
+    {
+        DB::transaction(function () use ($actor, $orderId, $data): void {
+            $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
+            if ($order === null || $order->status !== 'draft') {
+                throw new BusinessRuleException('Only a draft sales order can be edited.', 'sales_order_not_draft');
+            }
+            [$customer, $location, $address] = $this->orderScope($data);
+            $calculation = $this->calculate($data);
+            DB::table('sales_order_lines')->where('sales_order_id', $orderId)->delete();
+            DB::table('sales_orders')->where('id', $orderId)->update($this->orderHeader($data, $calculation, $address) + [
+                'location_id' => $location->id, 'customer_id' => $customer->id,
+            ]);
+            $this->insertOrderLines($orderId, $calculation);
+            $this->audit->record($actor->id, 'SAL', 'sales_order_updated', 'sales_order', $orderId, [
+                'previous_total_minor' => (int) $order->total_minor, 'total_minor' => $calculation['payable_minor'],
+            ]);
+        }, 3);
+    }
+
+    /** Tries to reserve stock for confirmed lines that were short when confirmed (FR-SAL-03). */
+    public function topUpReservations(User $actor, int $orderId): array
+    {
+        return DB::transaction(function () use ($actor, $orderId): array {
+            $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
+            if ($order === null || ! in_array($order->status, ['confirmed', 'partially_fulfilled'], true)) {
+                throw new BusinessRuleException('Only an open confirmed order can reserve more stock.', 'sales_order_not_open');
+            }
+            $added = [];
+            foreach (DB::table('sales_order_lines')->where('sales_order_id', $orderId)->orderBy('line_number')->lockForUpdate()->get() as $line) {
+                $needed = $this->outstanding($line) - $this->inventory->remainingReservation((int) $line->id);
+                if ($needed <= 0) {
+                    continue;
+                }
+                $extra = $this->inventory->increaseReservation($actor, (int) $order->location_id, (int) $line->item_variant_id, (int) $line->id, $needed);
+                if ($extra > 0) {
+                    $next = ExactMath::parseQuantity((string) $line->reserved_quantity) + $extra;
+                    DB::table('sales_order_lines')->where('id', $line->id)->update(['reserved_quantity' => ExactMath::formatQuantity($next)]);
+                }
+                $added[] = ['line_id' => (int) $line->id, 'added' => ExactMath::formatQuantity($extra), 'shortage' => ExactMath::formatQuantity($needed - $extra)];
+            }
+            $this->audit->record($actor->id, 'SAL', 'sales_order_reservations_topped_up', 'sales_order', $orderId, ['lines' => $added]);
+
+            return $added;
+        }, 3);
+    }
+
+    /** Records packed quantities from reserved stock; packing never moves stock (FR-SAL-05). */
+    public function pack(User $actor, int $orderId, array $lines, ?string $packageReference = null): void
+    {
+        DB::transaction(function () use ($actor, $orderId, $lines, $packageReference): void {
+            $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
+            if ($order === null || ! in_array($order->status, ['confirmed', 'partially_fulfilled'], true)) {
+                throw new BusinessRuleException('Only an open confirmed order can be packed.', 'sales_order_not_open');
+            }
+            $packed = 0;
+            foreach ($lines as $submitted) {
+                $quantity = ExactMath::parseQuantity((string) ($submitted['quantity'] ?? '0'));
+                if ($quantity === 0) {
+                    continue;
+                }
+                $line = DB::table('sales_order_lines')->where('id', $submitted['sales_order_line_id'])->where('sales_order_id', $orderId)->lockForUpdate()->first();
+                if ($line === null || $quantity < 0) {
+                    throw new BusinessRuleException('Each packed line must belong to this order.', 'invalid_sales_order_line');
+                }
+                $next = ExactMath::parseQuantity((string) $line->packed_quantity) + $quantity;
+                if ($next > $this->outstanding($line) || $next > $this->inventory->remainingReservation((int) $line->id)) {
+                    throw new BusinessRuleException("Line {$line->line_number}: only reserved, undispatched quantity can be packed.", 'pack_quantity_exceeded');
+                }
+                DB::table('sales_order_lines')->where('id', $line->id)->update(['packed_quantity' => ExactMath::formatQuantity($next)]);
+                DB::table('sales_order_packings')->insert([
+                    'sales_order_id' => $orderId, 'sales_order_line_id' => $line->id, 'quantity' => ExactMath::formatQuantity($quantity),
+                    'package_reference' => $packageReference ? trim($packageReference) : null, 'packed_by' => $actor->id, 'created_at' => now(),
+                ]);
+                $packed++;
+            }
+            if ($packed === 0) {
+                throw new BusinessRuleException('Enter a quantity to pack for at least one line.', 'pack_quantity_required');
+            }
+            $this->audit->record($actor->id, 'SAL', 'sales_order_packed', 'sales_order', $orderId, ['lines' => $lines, 'package_reference' => $packageReference]);
+        }, 3);
+    }
+
+    /** Proof of delivery after dispatch; it never changes stock or money (FR-SAL-06). */
+    public function recordDelivery(User $actor, int $fulfillmentId, array $data): void
+    {
+        DB::transaction(function () use ($actor, $fulfillmentId, $data): void {
+            $fulfillment = DB::table('sales_fulfillments')->where('id', $fulfillmentId)->lockForUpdate()->first();
+            if ($fulfillment === null || $fulfillment->delivery_status !== 'dispatched') {
+                throw new BusinessRuleException('Delivery can only be recorded once for a dispatched fulfilment.', 'delivery_already_recorded');
+            }
+            $status = $data['outcome'] === 'failed' ? 'failed' : 'delivered';
+            if ($status === 'delivered' && trim((string) ($data['received_by_name'] ?? '')) === '') {
+                throw new BusinessRuleException('Record who received the goods.', 'delivery_recipient_required');
+            }
+            DB::table('sales_fulfillments')->where('id', $fulfillmentId)->update([
+                'delivery_status' => $status, 'delivered_at' => $data['delivered_at'] ?? now(),
+                'received_by_name' => trim((string) ($data['received_by_name'] ?? '')) ?: null,
+                'delivery_note' => trim((string) ($data['delivery_note'] ?? '')) ?: null,
+                'delivery_recorded_by' => $actor->id, 'updated_at' => now(),
+            ]);
+            $this->audit->record($actor->id, 'SAL', $status === 'delivered' ? 'delivery_confirmed' : 'delivery_failed', 'sales_fulfillment', $fulfillmentId, [
+                'received_by_name' => $data['received_by_name'] ?? null,
+            ]);
         }, 3);
     }
 
@@ -101,7 +202,7 @@ final class SalesService
                     throw new BusinessRuleException('Invoice quantity exceeds the valid order quantity.', 'invoice_quantity_exceeded');
                 }
                 $snapshot = json_decode((string) $line->pricing_snapshot, true, 512, JSON_THROW_ON_ERROR);
-                $invoiceLines[] = $this->scaledLine($line, $snapshot, $quantity, $ordered);
+                $invoiceLines[] = $this->scaledLine($line, $snapshot, $quantity, $ordered, $invoiced + $quantity === $ordered);
             }
             $invoiceId = $this->insertInvoice($actor, [
                 'posting_key' => $postingKey, 'sales_order_id' => $orderId, 'location_id' => $order->location_id,
@@ -170,6 +271,15 @@ final class SalesService
                 if ($quantity < 1 || ($orderLine === null && $invoiceLine === null)) {
                     throw new BusinessRuleException('Each dispatch line must reference an order or invoice line.', 'invalid_dispatch_line');
                 }
+                if ($invoiceLine !== null) {
+                    $alreadyDispatched = DB::table('sales_fulfillment_lines')->where('sales_invoice_line_id', $invoiceLine->id)->pluck('quantity')
+                        ->sum(fn ($value): int => ExactMath::parseQuantity((string) $value));
+                    if (($invoice !== null && (int) $invoiceLine->sales_invoice_id !== (int) $invoice->id)
+                        || ($orderLine !== null && (int) $invoiceLine->sales_order_line_id !== (int) $orderLine->id)
+                        || $alreadyDispatched + $quantity > ExactMath::parseQuantity((string) $invoiceLine->quantity)) {
+                        throw new BusinessRuleException('Dispatch quantity exceeds what remains on the invoice line.', 'dispatch_quantity_exceeded');
+                    }
+                }
                 if ($orderLine !== null) {
                     $ordered = ExactMath::parseQuantity((string) $orderLine->ordered_quantity);
                     $dispatched = ExactMath::parseQuantity((string) $orderLine->dispatched_quantity);
@@ -177,8 +287,6 @@ final class SalesService
                     if ($dispatched + $quantity > $ordered - $cancelled) {
                         throw new BusinessRuleException('Dispatch quantity exceeds the valid order quantity.', 'dispatch_quantity_exceeded');
                     }
-                } elseif ($quantity > ExactMath::parseQuantity((string) $invoiceLine->quantity)) {
-                    throw new BusinessRuleException('Dispatch quantity exceeds the invoice quantity.', 'dispatch_quantity_exceeded');
                 }
                 $lineId = DB::table('sales_fulfillment_lines')->insertGetId([
                     'sales_fulfillment_id' => $fulfillmentId, 'sales_order_line_id' => $orderLine?->id,
@@ -190,7 +298,10 @@ final class SalesService
                 $this->costing->consume($actor, $lineId, $locationId, $variantId, $quantity, $data['dispatch_date'] ?? now()->toDateString());
                 if ($orderLine !== null) {
                     $next = ExactMath::parseQuantity((string) $orderLine->dispatched_quantity) + $quantity;
-                    DB::table('sales_order_lines')->where('id', $orderLine->id)->update(['dispatched_quantity' => ExactMath::formatQuantity($next)]);
+                    $packed = max(0, ExactMath::parseQuantity((string) $orderLine->packed_quantity) - $quantity);
+                    DB::table('sales_order_lines')->where('id', $orderLine->id)->update([
+                        'dispatched_quantity' => ExactMath::formatQuantity($next), 'packed_quantity' => ExactMath::formatQuantity($packed),
+                    ]);
                 }
             }
             if ($order !== null) {
@@ -202,23 +313,39 @@ final class SalesService
         }, 3);
     }
 
+    /**
+     * Cancels only quantity that is neither dispatched nor invoiced (FR-SAL-07). Invoiced but
+     * undispatched quantity stays open for dispatch; reservations beyond what remains are released.
+     */
     public function cancelOutstanding(User $actor, int $orderId, string $reason): void
     {
         DB::transaction(function () use ($actor, $orderId, $reason): void {
             $order = DB::table('sales_orders')->where('id', $orderId)->lockForUpdate()->first();
-            if ($order === null || ! in_array($order->status, ['confirmed', 'partially_fulfilled'], true)) {
+            if ($order === null || ! in_array($order->status, ['draft', 'confirmed', 'partially_fulfilled'], true)) {
                 throw new BusinessRuleException('This order has no cancellable outstanding quantity.', 'sales_order_not_cancellable');
             }
+            if (trim($reason) === '') {
+                throw new BusinessRuleException('Give a reason for the cancellation.', 'cancellation_reason_required');
+            }
+            $changes = [];
             foreach (DB::table('sales_order_lines')->where('sales_order_id', $orderId)->lockForUpdate()->get() as $line) {
                 $ordered = ExactMath::parseQuantity((string) $line->ordered_quantity);
-                $dispatched = ExactMath::parseQuantity((string) $line->dispatched_quantity);
-                $cancelled = max(0, $ordered - $dispatched);
+                $committed = max(ExactMath::parseQuantity((string) $line->dispatched_quantity), ExactMath::parseQuantity((string) $line->invoiced_quantity));
+                $cancelled = max(0, $ordered - $committed);
                 $previous = ExactMath::parseQuantity((string) $line->cancelled_quantity);
-                DB::table('sales_order_lines')->where('id', $line->id)->update(['cancelled_quantity' => ExactMath::formatQuantity($cancelled)]);
-                $this->inventory->releaseReservation((int) $line->id, max(0, $cancelled - $previous));
+                $stillOpen = max(0, $ordered - $cancelled - ExactMath::parseQuantity((string) $line->dispatched_quantity));
+                DB::table('sales_order_lines')->where('id', $line->id)->update([
+                    'cancelled_quantity' => ExactMath::formatQuantity($cancelled),
+                    'packed_quantity' => ExactMath::formatQuantity(min(ExactMath::parseQuantity((string) $line->packed_quantity), $stillOpen)),
+                ]);
+                $this->inventory->releaseReservation((int) $line->id, max(0, $this->inventory->remainingReservation((int) $line->id) - $stillOpen));
+                $changes[] = ['line_id' => (int) $line->id, 'cancelled' => ExactMath::formatQuantity($cancelled - $previous)];
             }
-            DB::table('sales_orders')->where('id', $orderId)->update(['status' => 'cancelled', 'updated_at' => now()]);
-            $this->audit->record($actor->id, 'SAL', 'sales_order_cancelled', 'sales_order', $orderId, ['reason' => trim($reason)]);
+            DB::table('sales_orders')->where('id', $orderId)->update([
+                'cancellation_reason' => trim($reason), 'cancelled_by' => $actor->id, 'cancelled_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->refreshOrderStatus($orderId);
+            $this->audit->record($actor->id, 'SAL', 'sales_order_cancelled', 'sales_order', $orderId, ['reason' => trim($reason), 'lines' => $changes]);
         }, 3);
     }
 
@@ -304,20 +431,74 @@ final class SalesService
         return $id;
     }
 
-    private function scaledLine(object $line, array $snapshot, int $quantity, int $ordered): array
+    /**
+     * Scales the order-line snapshot to the invoiced quantity. The invoice that completes the
+     * ordered quantity takes the remainder, so the sum of partial invoices equals the order line.
+     */
+    private function scaledLine(object $line, array $snapshot, int $quantity, int $ordered, bool $final = false): array
     {
         $variant = DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
             ->where('variant.id', $line->item_variant_id)->first(['variant.sku', 'item.name']);
-        $scale = fn (int $amount): int => ExactMath::multiplyDivideHalfUp($amount, $quantity, $ordered);
-        $base = $scale((int) $snapshot['base_minor']);
-        $discount = $scale((int) $snapshot['line_discount_minor'] + (int) $snapshot['document_discount_minor']);
-        $tax = $scale((int) $snapshot['tax_minor']);
+        if ($final) {
+            $previous = DB::table('sales_invoice_lines as line')->join('sales_invoices as invoice', 'invoice.id', '=', 'line.sales_invoice_id')
+                ->where('line.sales_order_line_id', $line->id)->where('invoice.status', 'posted')
+                ->selectRaw('COALESCE(SUM(line.base_minor),0) as base, COALESCE(SUM(line.discount_minor),0) as discount, COALESCE(SUM(line.tax_minor),0) as tax')->first();
+            $base = (int) $snapshot['base_minor'] - (int) $previous->base;
+            $discount = (int) $snapshot['line_discount_minor'] + (int) $snapshot['document_discount_minor'] - (int) $previous->discount;
+            $tax = (int) $snapshot['tax_minor'] - (int) $previous->tax;
+        } else {
+            $scale = fn (int $amount): int => ExactMath::multiplyDivideHalfUp($amount, $quantity, $ordered);
+            $base = $scale((int) $snapshot['base_minor']);
+            $discount = $scale((int) $snapshot['line_discount_minor'] + (int) $snapshot['document_discount_minor']);
+            $tax = $scale((int) $snapshot['tax_minor']);
+        }
 
         return [
             'sales_order_line_id' => $line->id, 'item_variant_id' => $line->item_variant_id,
             'sku' => $variant->sku, 'description' => $variant->name, 'quantity_scaled' => $quantity,
             'unit_price_minor' => $line->unit_price_minor, 'base_minor' => $base, 'discount_minor' => $discount,
             'tax_minor' => $tax, 'total_minor' => $base - $discount + $tax, 'snapshot' => $snapshot,
+        ];
+    }
+
+    /** Quantity still to be dispatched: ordered less cancelled and dispatched. */
+    private function outstanding(object $line): int
+    {
+        return max(0, ExactMath::parseQuantity((string) $line->ordered_quantity)
+            - ExactMath::parseQuantity((string) $line->cancelled_quantity)
+            - ExactMath::parseQuantity((string) $line->dispatched_quantity));
+    }
+
+    private function orderScope(array $data): array
+    {
+        $customer = DB::table('customers')->where('id', $data['customer_id'])->where('active', true)->lockForUpdate()->first();
+        $location = DB::table('locations')->where('id', $data['location_id'])->where('active', true)->lockForUpdate()->first();
+        if ($customer === null || $location === null) {
+            throw new BusinessRuleException('Choose an active customer and location.', 'invalid_sales_order_scope');
+        }
+        $address = null;
+        if (! empty($data['shipping_address_id'])) {
+            $address = DB::table('party_addresses')->where('id', $data['shipping_address_id'])
+                ->where('party_id', $customer->party_id)->where('active', true)->first();
+            if ($address === null) {
+                throw new BusinessRuleException('Choose an active address of this customer.', 'invalid_shipping_address');
+            }
+        }
+
+        return [$customer, $location, $address];
+    }
+
+    private function orderHeader(array $data, array $calculation, ?object $address): array
+    {
+        return [
+            'order_date' => $data['order_date'], 'expected_date' => $data['expected_date'] ?? null,
+            'currency' => $calculation['currency'], 'customer_reference' => $data['customer_reference'] ?? null,
+            'delivery_details' => $data['delivery_details'] ?? null, 'total_minor' => $calculation['payable_minor'],
+            'shipping_address_id' => $address?->id,
+            'shipping_address_snapshot' => $address === null ? null : json_encode(array_intersect_key((array) $address, array_flip([
+                'label', 'line_1', 'line_2', 'city', 'region', 'postal_code', 'country_code',
+            ])), JSON_THROW_ON_ERROR),
+            'collect_on_delivery' => (bool) ($data['collect_on_delivery'] ?? false), 'updated_at' => now(),
         ];
     }
 
@@ -341,8 +522,10 @@ final class SalesService
             + ExactMath::parseQuantity((string) $line->cancelled_quantity)
             >= ExactMath::parseQuantity((string) $line->ordered_quantity));
         $any = $lines->contains(fn ($line): bool => ExactMath::parseQuantity((string) $line->dispatched_quantity) > 0);
-        DB::table('sales_orders')->where('id', $orderId)->update([
-            'status' => $complete ? 'fulfilled' : ($any ? 'partially_fulfilled' : 'confirmed'), 'updated_at' => now(),
-        ]);
+        $status = $complete ? ($any ? 'fulfilled' : 'cancelled') : ($any ? 'partially_fulfilled' : 'confirmed');
+        if (! $complete && DB::table('sales_orders')->where('id', $orderId)->value('status') === 'draft') {
+            $status = 'draft';
+        }
+        DB::table('sales_orders')->where('id', $orderId)->update(['status' => $status, 'updated_at' => now()]);
     }
 }

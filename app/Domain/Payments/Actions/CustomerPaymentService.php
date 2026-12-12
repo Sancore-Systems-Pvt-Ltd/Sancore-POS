@@ -2,8 +2,11 @@
 
 namespace App\Domain\Payments\Actions;
 
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Parties\Services\AccountLedger;
+use App\Domain\Payments\Services\CustomerFunds;
 use App\Domain\Sales\Services\AllocateSalesNumber;
+use App\Domain\Sessions\Actions\CashSessionService;
 use App\Models\User;
 use App\Shared\Exceptions\BusinessRuleException;
 use App\Shared\Services\OperationsAudit;
@@ -16,6 +19,8 @@ final class CustomerPaymentService
         private readonly AccountLedger $ledger,
         private readonly AllocateSalesNumber $numbers,
         private readonly OperationsAudit $audit,
+        private readonly CustomerFunds $funds,
+        private readonly CashSessionService $sessions,
     ) {}
 
     public function record(User $actor, array $data): int
@@ -26,6 +31,7 @@ final class CustomerPaymentService
             if ($existing !== null) {
                 return (int) $existing->id;
             }
+            app(PeriodGuard::class)->assertOpen((string) ($data['effective_date'] ?? now()->toDateString()));
             $customer = DB::table('customers')->where('id', $data['customer_id'])->where('active', true)->lockForUpdate()->first();
             $tender = DB::table('tenders')->where('id', $data['tender_id'])->where('active', true)->lockForUpdate()->first();
             if ($customer === null || $tender === null || $tender->payment_account_id === null) {
@@ -50,7 +56,7 @@ final class CustomerPaymentService
             $number = ($this->numbers)($locationId, 'PAY');
             $paymentId = DB::table('customer_payments')->insertGetId([
                 'posting_key' => $postingKey, 'number' => $number, 'customer_id' => $customer->id,
-                'tender_id' => $tender->id, 'payment_account_id' => $account->id,
+                'location_id' => $locationId > 0 ? $locationId : null, 'tender_id' => $tender->id, 'payment_account_id' => $account->id,
                 'register_id' => $data['register_id'] ?? null, 'cash_session_id' => $sessionId,
                 'currency' => $account->currency, 'amount_minor' => $data['amount_minor'],
                 'external_reference' => trim((string) ($data['external_reference'] ?? '')) ?: null,
@@ -84,22 +90,71 @@ final class CustomerPaymentService
         }, 3);
     }
 
+    /**
+     * Applies part of a recorded receipt to an open invoice of the same customer (FR-PAY-03).
+     * The amount may not exceed what is unallocated on the payment or outstanding on the invoice.
+     */
     public function allocate(User $actor, int $paymentId, int $invoiceId, int $amountMinor, ?string $effectiveDate = null): int
     {
-        $payment = DB::table('customer_payments')->where('id', $paymentId)->where('status', 'recorded')->lockForUpdate()->first();
-        $invoice = DB::table('sales_invoices')->where('id', $invoiceId)->where('status', 'posted')->lockForUpdate()->first();
-        if ($payment === null || $invoice === null || (int) $payment->customer_id !== (int) $invoice->customer_id || $amountMinor < 1) {
-            throw new BusinessRuleException('The payment cannot be allocated to this invoice.', 'invalid_payment_allocation');
-        }
-        $ledgerAllocation = $this->ledger->allocateReceivable(
-            $actor, (int) $invoice->receivable_entry_id, (int) $payment->receivable_entry_id,
-            $amountMinor, $effectiveDate ?? now()->toDateString(),
-        );
+        return DB::transaction(function () use ($actor, $paymentId, $invoiceId, $amountMinor, $effectiveDate): int {
+            app(PeriodGuard::class)->assertOpen($effectiveDate ?? now()->toDateString());
+            $payment = DB::table('customer_payments')->where('id', $paymentId)->where('status', 'recorded')->lockForUpdate()->first();
+            $invoice = DB::table('sales_invoices')->where('id', $invoiceId)->where('status', 'posted')->lockForUpdate()->first();
+            if ($payment === null || $invoice === null || (int) $payment->customer_id !== (int) $invoice->customer_id || $amountMinor < 1) {
+                throw new BusinessRuleException('The payment cannot be allocated to this invoice.', 'invalid_payment_allocation');
+            }
+            if ($amountMinor > $this->funds->paymentAvailable($paymentId)) {
+                throw new BusinessRuleException('The amount is more than is left unallocated on this payment.', 'allocation_exceeds_payment');
+            }
+            if ($amountMinor > $this->funds->invoiceOutstanding($invoice)) {
+                throw new BusinessRuleException("The amount is more than is outstanding on invoice {$invoice->number}.", 'allocation_exceeds_invoice');
+            }
+            $ledgerAllocation = $this->ledger->allocateReceivable(
+                $actor, (int) $invoice->receivable_entry_id, (int) $payment->receivable_entry_id,
+                $amountMinor, $effectiveDate ?? now()->toDateString(),
+            );
+            $id = DB::table('customer_payment_allocations')->insertGetId([
+                'customer_payment_id' => $paymentId, 'sales_invoice_id' => $invoiceId,
+                'receivable_allocation_id' => $ledgerAllocation, 'amount_minor' => $amountMinor, 'created_at' => now(),
+            ]);
+            $this->audit->record($actor->id, 'PAY', 'payment_allocated', 'customer_payment', $paymentId, [
+                'allocation_id' => $id, 'invoice_id' => $invoiceId, 'invoice_number' => $invoice->number, 'amount_minor' => $amountMinor,
+            ]);
 
-        return DB::table('customer_payment_allocations')->insertGetId([
-            'customer_payment_id' => $paymentId, 'sales_invoice_id' => $invoiceId,
-            'receivable_allocation_id' => $ledgerAllocation, 'amount_minor' => $amountMinor, 'created_at' => now(),
-        ]);
+            return $id;
+        }, 3);
+    }
+
+    /**
+     * Unapplies an allocation by a linked reversal: both the payment allocation and its ledger
+     * allocation are marked reversed, the amount returns to the payment as an advance, and the
+     * invoice becomes outstanding again. Nothing is deleted (FR-PAY-05).
+     */
+    public function unapply(User $actor, int $allocationId, string $reason): void
+    {
+        DB::transaction(function () use ($actor, $allocationId, $reason): void {
+            $allocation = DB::table('customer_payment_allocations')->where('id', $allocationId)->lockForUpdate()->first();
+            if ($allocation === null || $allocation->reversed_at !== null) {
+                throw new BusinessRuleException('Only an active allocation can be unapplied.', 'allocation_not_active');
+            }
+            if (trim($reason) === '') {
+                throw new BusinessRuleException('Give a reason for unapplying the payment.', 'unapply_reason_required');
+            }
+            $payment = DB::table('customer_payments')->where('id', $allocation->customer_payment_id)->lockForUpdate()->first();
+            if ($payment === null || $payment->status !== 'recorded') {
+                throw new BusinessRuleException('Allocations of a reversed payment cannot be changed.', 'payment_not_recorded');
+            }
+            DB::table('customer_payment_allocations')->where('id', $allocationId)->update([
+                'reversed_at' => now(), 'reversed_by' => $actor->id, 'reversal_reason' => trim($reason),
+            ]);
+            DB::table('customer_receivable_allocations')->where('id', $allocation->receivable_allocation_id)->whereNull('reversed_at')->update([
+                'reversed_at' => now(), 'reversed_by' => $actor->id, 'reversal_reason' => trim($reason),
+            ]);
+            $this->audit->record($actor->id, 'PAY', 'payment_unapplied', 'customer_payment', (int) $payment->id, [
+                'allocation_id' => $allocationId, 'invoice_id' => (int) $allocation->sales_invoice_id,
+                'amount_minor' => (int) $allocation->amount_minor, 'reason' => trim($reason),
+            ]);
+        }, 3);
     }
 
     public function reverse(User $actor, int $paymentId, string $reason): int
@@ -109,21 +164,38 @@ final class CustomerPaymentService
             if ($payment === null || $payment->status !== 'recorded') {
                 throw new BusinessRuleException('Only a recorded payment can be reversed.', 'payment_not_reversible');
             }
-            DB::table('customer_payment_allocations')->where('customer_payment_id', $paymentId)
-                ->whereNull('reversed_at')->update(['reversed_at' => now()]);
+            if (trim($reason) === '') {
+                throw new BusinessRuleException('Give a reason for the reversal.', 'reversal_reason_required');
+            }
+            $tenderType = DB::table('tenders')->where('id', $payment->tender_id)->value('type');
+            $payoutSession = null;
+            if ($tenderType === 'cash') {
+                // Cash is paid back from the drawer the actor is using now, never from an earlier, possibly closed, session.
+                $payoutSession = $this->sessions->openSessionFor($actor);
+                if ($payoutSession === null) {
+                    throw new BusinessRuleException('Open your cash session before reversing a cash payment; the cash is paid out from your drawer.', 'open_cash_session_required');
+                }
+                $payoutSession = DB::table('cash_sessions')->where('id', $payoutSession->id)->lockForUpdate()->first();
+                if ((int) $payment->amount_minor > $this->sessions->expected((int) $payoutSession->id)) {
+                    throw new BusinessRuleException('Your drawer does not hold enough cash for this reversal.', 'insufficient_drawer_cash');
+                }
+            }
             $ledgerAllocationIds = DB::table('customer_payment_allocations')->where('customer_payment_id', $paymentId)
-                ->pluck('receivable_allocation_id');
+                ->whereNull('reversed_at')->pluck('receivable_allocation_id');
+            DB::table('customer_payment_allocations')->where('customer_payment_id', $paymentId)->whereNull('reversed_at')
+                ->update(['reversed_at' => now(), 'reversed_by' => $actor->id, 'reversal_reason' => trim($reason)]);
             DB::table('customer_receivable_allocations')->whereIn('id', $ledgerAllocationIds)->whereNull('reversed_at')->update([
                 'reversed_at' => now(), 'reversed_by' => $actor->id, 'reversal_reason' => trim($reason),
             ]);
-            $locationId = $payment->register_id
-                ? (int) DB::table('registers')->where('id', $payment->register_id)->value('location_id')
-                : (int) DB::table('locations')->where('active', true)->orderBy('id')->value('id');
+            $locationId = (int) ($payment->location_id ?? ($payment->register_id
+                ? DB::table('registers')->where('id', $payment->register_id)->value('location_id')
+                : DB::table('locations')->where('active', true)->orderBy('id')->value('id')));
             $number = ($this->numbers)($locationId, 'PAYR');
             $reversalId = DB::table('customer_payments')->insertGetId([
                 'posting_key' => (string) Str::uuid(), 'number' => $number, 'customer_id' => $payment->customer_id,
                 'tender_id' => $payment->tender_id, 'payment_account_id' => $payment->payment_account_id,
-                'register_id' => $payment->register_id, 'cash_session_id' => $payment->cash_session_id,
+                'location_id' => $payment->location_id,
+                'register_id' => $payoutSession?->register_id ?? $payment->register_id, 'cash_session_id' => $payoutSession?->id,
                 'currency' => $payment->currency, 'amount_minor' => $payment->amount_minor,
                 'external_reference' => $payment->external_reference, 'status' => 'reversal',
                 'recorded_by' => $actor->id, 'recorded_at' => now(), 'reversal_of_id' => $paymentId,
@@ -137,10 +209,10 @@ final class CustomerPaymentService
             ]);
             DB::table('customer_payments')->where('id', $reversalId)->update(['receivable_entry_id' => $entry]);
             DB::table('customer_payments')->where('id', $paymentId)->update(['status' => 'reversed', 'updated_at' => now()]);
-            $tenderType = DB::table('tenders')->where('id', $payment->tender_id)->value('type');
-            if ($tenderType === 'cash' && $payment->cash_session_id !== null) {
+            if ($payoutSession !== null) {
                 DB::table('cash_movements')->insert([
-                    'cash_session_id' => $payment->cash_session_id, 'direction' => 'out', 'category' => 'payment_reversal',
+                    'cash_session_id' => $payoutSession->id, 'related_session_id' => $payment->cash_session_id,
+                    'direction' => 'out', 'category' => 'payment_reversal',
                     'amount_minor' => $payment->amount_minor, 'source_type' => 'customer_payment_reversal', 'source_id' => $reversalId,
                     'reference' => $number, 'reason' => trim($reason), 'operator_id' => $actor->id,
                     'confirmed_at' => now(), 'created_at' => now(), 'updated_at' => now(),

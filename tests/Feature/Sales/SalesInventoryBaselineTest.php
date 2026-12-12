@@ -175,6 +175,10 @@ final class SalesInventoryBaselineTest extends TestCase
         $register = DB::table('registers')->insertGetId(['location_id' => $location, 'code' => 'R1', 'name' => 'Register 1', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('location_staff')->insert(['location_id' => $location, 'user_id' => $cashier->id]);
         DB::table('register_staff')->insert(['register_id' => $register, 'location_id' => $location, 'user_id' => $cashier->id]);
+        foreach ([$manager, $inventory, $accounts] as $staff) {
+            // Location-scoped operations require each operator to be assigned to the location.
+            DB::table('location_staff')->insert(['location_id' => $location, 'user_id' => $staff->id]);
+        }
         $party = DB::table('parties')->insertGetId(['type' => 'individual', 'display_name' => 'Test Customer', 'normalized_name' => 'test customer', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
         $customer = DB::table('customers')->insertGetId(['party_id' => $party, 'account_number' => 'C-001', 'terms_days' => 30, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('customer_credit_policies')->insert(['customer_id' => $customer, 'eligible' => true, 'credit_limit_minor' => 100000, 'due_period_days' => 30, 'on_hold' => false, 'effective_from' => '2026-01-01', 'created_at' => now(), 'updated_at' => now()]);

@@ -42,6 +42,7 @@
         </div>
         <div class="mt-4 grid gap-4 md:grid-cols-2"><div><h3 class="font-bold">Contacts</h3>@forelse($selected->contacts as $contact)<p>{{ ucfirst($contact->type) }}: {{ $contact->value }}</p>@empty<p>None recorded.</p>@endforelse</div><div><h3 class="font-bold">Addresses</h3>@forelse($selected->addresses as $address)<p>{{ ucfirst($address->type) }}: {{ $address->line_1 }} {{ $address->city }}</p>@empty<p>None recorded.</p>@endforelse</div></div>
     </section>
+    <x-attachments type="party" :id="$selected->id" class="mt-4" />
 
     <div class="grid gap-5 md:grid-cols-2">
         @if($canManageCustomers)<section class="rounded-xl border border-gray-200 bg-white p-5"><h2 class="mb-3 text-xl font-bold">Add customer account</h2><form method="post" action="{{ route('parties.customers.store', $selected->id) }}" class="space-y-3">@csrf<label class="block">Account number<input required class="mt-1 w-full rounded border border-gray-300 px-3 py-2" name="account_number"></label><label class="block">Payment due in days<input required type="number" min="0" value="0" class="mt-1 w-full rounded border border-gray-300 px-3 py-2" name="terms_days"></label><button class="rounded bg-primary px-4 py-2 font-semibold text-white">Add customer</button></form></section>@endif

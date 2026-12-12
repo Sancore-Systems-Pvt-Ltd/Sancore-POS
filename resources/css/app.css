@@ -214,6 +214,71 @@
     .metric-note {
         @apply mt-2 text-sm leading-5 text-slate-500 dark:text-slate-400;
     }
+
+    .status-badge {
+        @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold;
+    }
+
+    .status-badge-success {
+        @apply border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200;
+    }
+
+    .status-badge-warning {
+        @apply border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200;
+    }
+
+    .status-badge-danger {
+        @apply border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200;
+    }
+
+    .status-badge-info {
+        @apply border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200;
+    }
+
+    .status-badge-neutral {
+        @apply border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200;
+    }
+
+    .app-dl {
+        @apply grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3;
+    }
+
+    .app-dl dt {
+        @apply text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400;
+    }
+
+    .app-dl dd {
+        @apply mt-0.5 font-semibold text-slate-900 dark:text-slate-100;
+    }
+
+    .app-form-grid {
+        @apply grid gap-4 md:grid-cols-2;
+    }
+
+    .app-link {
+        @apply font-semibold text-blue-700 underline-offset-2 hover:underline dark:text-blue-300;
+    }
+
+    .app-input-sm {
+        @apply block min-h-10 w-full min-w-24 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100;
+    }
+
+    .app-subnav {
+        @apply flex flex-wrap gap-2;
+    }
+
+    .app-subnav a {
+        @apply rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800;
+    }
+
+    .app-subnav a[aria-current='page'] {
+        @apply border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200;
+    }
+}
+
+@media print {
+    .app-shell-chrome, .app-notice { display: none !important; }
+    body { background: white !important; color: black !important; }
 }
 
 /* Dark-theme bridge for established screens that predate the shared component classes. */
@@ -261,3 +326,26 @@
 .dark .text-orange-700,
 .dark .text-orange-800 { color: var(--color-blue-300) !important; }
 .dark .border-orange-200 { border-color: var(--color-blue-900) !important; }
+
+/* Sidebar: scrolls with the wheel or keyboard but shows no scrollbar. */
+.app-scroll-hidden { scrollbar-width: none; -ms-overflow-style: none; }
+.app-scroll-hidden::-webkit-scrollbar { display: none; }
+
+/* Collapsed sidebar gives the page the full width; the choice is remembered per browser. */
+@media (min-width: 1024px) {
+    html[data-sidebar="collapsed"] .app-shell { grid-template-columns: minmax(0, 1fr); }
+    html[data-sidebar="collapsed"] .app-sidebar { display: none; }
+}
+html:fullscreen body, html:fullscreen { overflow-y: auto; }
+
+/* POS with the sidebar hidden: use the whole screen width, fit more item cards and give the payment panel more room. */
+@media (min-width: 1024px) {
+    html[data-sidebar="collapsed"] .pos-page { max-width: none; }
+    html[data-sidebar="collapsed"] .pos-page .pos-item-grid {
+        grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+        max-height: max(30rem, calc(100vh - 25rem));
+    }
+}
+@media (min-width: 1280px) {
+    html[data-sidebar="collapsed"] .pos-page .pos-layout { grid-template-columns: minmax(0, 1fr) 30rem; }
+}
