@@ -161,12 +161,25 @@ final class InventoryValuation
             ->join('stock_adjustments as adjustment', 'adjustment.id', '=', 'allocation.stock_adjustment_id')
             ->whereIn('adjustment.location_id', $locationIds), 'allocation.created_at')->sum('allocation.cost_minor');
 
-        $returns = (int) $inPeriod(DB::table('return_cost_restorations as restoration')
+        $restorationRows = $inPeriod(DB::table('return_cost_restorations as restoration')
             ->join('inventory_cost_allocations as allocation', 'allocation.id', '=', 'restoration.inventory_cost_allocation_id')
             ->join('sales_fulfillment_lines as line', 'line.id', '=', 'allocation.sales_fulfillment_line_id')
             ->join('sales_fulfillments as fulfillment', 'fulfillment.id', '=', 'line.sales_fulfillment_id')
             ->whereIn('fulfillment.location_id', $locationIds), 'restoration.created_at')
-            ->sum('restoration.cost_minor');
+            ->get(['restoration.quantity', 'restoration.cost_minor', 'restoration.created_at', 'allocation.layer_type', 'allocation.layer_id']);
+        $returns = 0;
+        foreach ($restorationRows as $restoration) {
+            $table = self::TABLES[$restoration->layer_type];
+            $unitCost = (int) DB::table($table)->where('id', $restoration->layer_id)->value('unit_cost_minor');
+            if ($restoration->layer_type === 'receipt') {
+                $unitCost -= (int) (DB::table('valuation_adjustments')
+                    ->where('inventory_cost_layer_id', $restoration->layer_id)
+                    ->whereRaw('COALESCE(effective_date, DATE(created_at)) > ?', [substr((string) $restoration->created_at, 0, 10)])
+                    ->sum('unit_cost_difference_minor'));
+            }
+            $returns += ExactMath::multiplyDivideHalfUp(
+                ExactMath::parseQuantity((string) $restoration->quantity), $unitCost, ExactMath::QUANTITY_SCALE);
+        }
 
         $costAdjustments = (int) DB::table('valuation_adjustments as adjustment')
             ->join('inventory_cost_layers as layer', 'layer.id', '=', 'adjustment.inventory_cost_layer_id')

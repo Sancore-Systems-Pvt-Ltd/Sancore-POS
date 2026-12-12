@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsureActiveIdentity;
 use App\Http\Middleware\EnsureValidAuthSession;
 use App\Http\Middleware\RequirePermission;
+use App\Http\Middleware\ReportMetadata;
 use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->web(append: [ReportMetadata::class]);
         $middleware->alias([
             'identity.active' => EnsureActiveIdentity::class,
             'identity.session' => EnsureValidAuthSession::class,
