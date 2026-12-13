@@ -105,7 +105,7 @@ final class ReportingAcceptanceTest extends TestCase
             'tender_id' => $f['bank'],
             'amount_minor' => 200000,
             'external_reference' => 'BANK-AT17-01',
-            'allocations' => [['sales_invoice_id' => $invoiceId, 'amount_minor' => 200000]],
+            'allocations' => [['invoice_id' => $invoiceId, 'amount_minor' => 200000]],
         ], (string) Str::uuid());
         $payEntryId = (int) DB::table('customer_payments')->where('id', $paymentId)->value('receivable_entry_id');
         DB::table('customer_receivable_entries')->where('id', $payEntryId)->update(['effective_date' => $day3]);
