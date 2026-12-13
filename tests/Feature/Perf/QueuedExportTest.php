@@ -27,5 +27,9 @@ final class QueuedExportTest extends TestCase
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
 
         $this->actingAs($f['cashier'])->get($downloadUrl)->assertForbidden();
+
+        $otherAdmin = $this->shopUser(RoleCode::Administrator);
+        $this->actingAs($otherAdmin)->get($downloadUrl)->assertNotFound();
+        $this->actingAs($otherAdmin)->getJson($response->json('status_url'))->assertNotFound();
     }
 }
