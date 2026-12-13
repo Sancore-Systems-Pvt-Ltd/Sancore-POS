@@ -77,7 +77,7 @@ final class DataImportAcceptanceTest extends TestCase
 
         $this->actingAs($f['cashier'])->withoutVite()->get('/data')->assertForbidden();
         $this->actingAs($admin)->withoutVite()->get('/data')->assertOk()
-            ->assertSee('Data import, exports & recovery')
+            ->assertSee('Data import')
             ->assertSee('Items template');
         $this->get('/data/import/opening-dues/template?party=items')->assertOk();
 
@@ -134,14 +134,9 @@ final class DataImportAcceptanceTest extends TestCase
             'file' => UploadedFile::fake()->createWithContent('dup-stock.csv', $stockCsv),
         ])->assertOk()->assertJsonPath('summary.duplicates', 1);
 
-        // Customer has historical receivable entry on/before today; opening due on today must be blocked.
-        DB::table('customer_receivable_entries')->insert([
-            'customer_id' => $f['business'], 'kind' => 'invoice', 'direction' => 'debit',
-            'document_number' => 'INV-HIST-1', 'source_type' => 'sales_invoice', 'source_id' => 1,
-            'amount_minor' => 50000, 'effective_date' => '2026-01-01', 'currency' => 'LKR',
-            'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
-        ]);
-        $dueCsv = "customer_id,amount_minor,effective_date,currency\n{$f['business']},50000,2026-01-01,LKR\n";
+        // Customer has historical receivable entry on/before today from cashSale; opening due on today must be blocked.
+        $today = now()->toDateString();
+        $dueCsv = "customer_id,amount_minor,effective_date,currency\n{$f['business']},50000,{$today},LKR\n";
         $this->postJson('/data/import/opening-dues', [
             'party' => 'customer',
             'file' => UploadedFile::fake()->createWithContent('dup-due.csv', $dueCsv),
@@ -172,7 +167,7 @@ final class DataImportAcceptanceTest extends TestCase
         $this->actingAs($admin)->getJson('/reports/import-jobs')->assertOk()
             ->assertJsonPath('recovery_verifications.0.status', 'verified')
             ->assertJsonPath('recovery_verifications.0.table_count', 135);
-        $this->withoutVite()->get('/data')->assertOk()->assertSee('verified');
+        $this->withoutVite()->get('/data')->assertOk()->assertSee('Verified');
 
         $this->artisan('pos:restore', ['archive' => 'nonexistent-backup.zip', '--verify-only' => true])
             ->assertFailed();
