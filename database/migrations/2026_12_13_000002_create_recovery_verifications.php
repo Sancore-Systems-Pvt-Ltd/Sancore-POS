@@ -14,7 +14,7 @@ return new class extends Migration
             $table->unsignedInteger('table_count');
             $table->unsignedInteger('private_file_count');
             $table->string('status', 20);
-            $table->timestamp('verified_at');
+            $table->dateTime('verified_at');
         });
     }
 
