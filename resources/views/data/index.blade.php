@@ -77,6 +77,7 @@
                 <a class="app-button-secondary" href="{{ route('data.export.parties', ['party' => 'supplier']) }}">Supplier records CSV</a>
                 @foreach ($datasets as $slug => $label)
                     <a class="app-button-secondary" href="{{ route('data.export.dataset', ['dataset' => $slug]) }}">{{ $label }}</a>
+                    <a class="app-button-secondary" href="{{ route('data.export.dataset', ['dataset' => $slug, 'async' => 1]) }}">{{ $label }} in background</a>
                 @endforeach
             </div>
         </section>

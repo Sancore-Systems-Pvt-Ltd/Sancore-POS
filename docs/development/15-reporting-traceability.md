@@ -44,5 +44,5 @@ Implementation evidence is in `app/Http/Controllers/Reporting/`, `resources/view
 
 ## Remaining cross-issue note
 
-- **NFR-03 (background exports):** Current CSV exports stream synchronously (`streamDownload`); background job queueing for very large exports belongs to `#18` `[QA-PERF]`.
+- **NFR-03 (background exports):** `async=1` queues report and portable CSV exports into private storage with per-user status and download links; see [performance acceptance](performance-acceptance.md). Capacity timings remain to be measured under `#18` `[QA-PERF]`.
 - **FR-DAT-05:** Portable CSV exports at `/data/export/{dataset}` are tested for audit and streaming; documented portable schemas and round-trip import verification belong to `#17` `[DAT]`.

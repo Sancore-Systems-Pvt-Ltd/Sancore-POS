@@ -34,6 +34,7 @@ final class NotificationCenter
             ->concat($this->overdueInvoices($user))
             ->concat($this->overdueBills($user))
             ->concat($this->failedJobs($user))
+            ->concat($this->exports($user))
             ->values();
     }
 
@@ -182,5 +183,17 @@ final class NotificationCenter
                     'url' => route('notifications.failed-jobs.show', $job->uuid), 'at' => (string) $job->failed_at,
                 ];
             });
+    }
+
+    private function exports(User $user): Collection
+    {
+        return DB::table('async_exports')->where('user_id', $user->id)->latest('created_at')->limit(10)->get()
+            ->map(fn ($export): array => [
+                'kind' => 'export', 'severity' => $export->status === 'failed' ? 'danger' : 'info',
+                'title' => "Export {$export->name}: {$export->status}",
+                'detail' => $export->status === 'ready' ? 'Private CSV is ready to download.' : ($export->error ?: 'Queued for background processing.'),
+                'url' => $export->status === 'ready' ? route('exports.download', $export->id) : route('exports.show', $export->id),
+                'at' => (string) $export->created_at,
+            ]);
     }
 }

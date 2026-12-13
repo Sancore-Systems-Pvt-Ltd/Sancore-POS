@@ -15,6 +15,7 @@
         <div class="flex flex-wrap gap-2">
             @can('reports.export')
                 <a class="app-button-secondary" href="{{ route('reports.export', ['report' => $report] + $activeFilters) }}">Export CSV</a>
+                <a class="app-button-secondary" href="{{ route('reports.export', ['report' => $report] + $activeFilters + ['async' => 1]) }}">Export in background</a>
             @endcan
             <a class="app-button-primary" href="{{ route('reports.print', ['report' => $report] + $activeFilters) }}" target="_blank" rel="noopener">Print / PDF</a>
         </div>

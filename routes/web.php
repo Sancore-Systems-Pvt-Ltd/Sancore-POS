@@ -36,6 +36,7 @@ use App\Http\Controllers\POS\PosController;
 use App\Http\Controllers\Pricing\PricingController;
 use App\Http\Controllers\Purchasing\PurchasingController;
 use App\Http\Controllers\Reporting\AnalysisReportController;
+use App\Http\Controllers\Reporting\AsyncExportController;
 use App\Http\Controllers\Reporting\FinanceRegisterController;
 use App\Http\Controllers\Reporting\GrossProfitController;
 use App\Http\Controllers\Reporting\ImportJobReportController;
@@ -136,6 +137,11 @@ Route::get('/reports/finance/{type}', FinanceRegisterController::class)
 Route::get('/reports/export/{report}', ReportExportController::class)
     ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:reports.export'])
     ->name('reports.export');
+
+Route::get('/exports/{export}', [AsyncExportController::class, 'show'])
+    ->middleware(['auth', 'identity.active', 'identity.session'])->whereUuid('export')->name('exports.show');
+Route::get('/exports/{export}/download', [AsyncExportController::class, 'download'])
+    ->middleware(['auth', 'identity.active', 'identity.session'])->whereUuid('export')->name('exports.download');
 
 Route::get('/reports/print/{report}', PrintReportController::class)
     ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])

@@ -2,8 +2,8 @@
 
 use App\Http\Middleware\EnsureActiveIdentity;
 use App\Http\Middleware\EnsureValidAuthSession;
-use App\Http\Middleware\RequirePermission;
 use App\Http\Middleware\ReportMetadata;
+use App\Http\Middleware\RequirePermission;
 use App\Shared\Exceptions\BusinessRuleException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;

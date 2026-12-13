@@ -4,8 +4,11 @@ namespace Tests\Feature\Acceptance;
 
 use App\Domain\Identity\Enums\RoleCode;
 use App\Domain\Payments\Actions\CustomerPaymentService;
+use App\Jobs\ExportReportJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\Feature\Acceptance\Concerns\ComputerShopFixture;
 use Tests\TestCase;
@@ -14,6 +17,33 @@ final class ReportingAcceptanceTest extends TestCase
 {
     use ComputerShopFixture;
     use RefreshDatabase;
+
+    public function test_background_exports_are_private_and_downloadable_when_ready(): void
+    {
+        $this->shop();
+        $admin = $this->shopUser(RoleCode::Administrator);
+        $other = $this->shopUser(RoleCode::Cashier);
+        Queue::fake();
+        Storage::fake('local');
+
+        $this->actingAs($admin)->getJson('/reports/export/sales?async=1&from=2026-01-01&to=2026-12-31')->assertStatus(202)
+            ->assertJsonPath('status', 'pending');
+        $id = (string) DB::table('async_exports')->where('kind', 'report')->value('id');
+        Queue::assertPushed(ExportReportJob::class);
+        $this->actingAs($other)->getJson("/exports/{$id}")->assertNotFound();
+        $this->actingAs($admin);
+        app(ExportReportJob::class, ['exportId' => $id])->handle();
+        $this->getJson("/exports/{$id}")->assertOk()->assertJsonPath('status', 'ready');
+        $this->get("/exports/{$id}/download")->assertOk();
+        $this->actingAs($other)->get("/exports/{$id}/download")->assertNotFound();
+        $this->actingAs($admin);
+
+        $this->getJson('/data/export/items?async=1')->assertStatus(202);
+        $portableId = (string) DB::table('async_exports')->where('kind', 'portable')->value('id');
+        app(ExportReportJob::class, ['exportId' => $portableId])->handle();
+        $this->getJson("/exports/{$portableId}")->assertOk()->assertJsonPath('status', 'ready');
+        $this->get("/exports/{$portableId}/download")->assertOk();
+    }
 
     public function test_report_catalogue_and_all_report_families_render_for_administrator(): void
     {

@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Data;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ExportReportJob;
 use App\Shared\Services\OperationsAudit;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class PortableExportController extends Controller
@@ -23,10 +27,29 @@ final class PortableExportController extends Controller
         'import-batches' => 'data_import_batches', 'import-rows' => 'data_import_rows',
     ];
 
-    public function __invoke(Request $request, string $dataset, OperationsAudit $audit): StreamedResponse
+    public static function tableFor(string $dataset): string
     {
         abort_unless(isset(self::TABLES[$dataset]), 404);
-        $table = self::TABLES[$dataset];
+
+        return self::TABLES[$dataset];
+    }
+
+    public function __invoke(Request $request, string $dataset, OperationsAudit $audit): StreamedResponse|JsonResponse|RedirectResponse
+    {
+        $table = self::tableFor($dataset);
+        if ($request->boolean('async')) {
+            $id = (string) Str::uuid();
+            DB::table('async_exports')->insert([
+                'id' => $id, 'user_id' => $request->user()->id, 'kind' => 'portable', 'name' => $dataset,
+                'filters' => null, 'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $audit->record($request->user()->id, 'DAT', 'portable_export_requested', 'export', 0, ['dataset' => $dataset]);
+            ExportReportJob::dispatch($id)->onQueue('exports');
+
+            return $request->expectsJson()
+                ? response()->json(['id' => $id, 'status' => 'pending', 'status_url' => route('exports.show', $id)], 202)
+                : redirect()->route('notifications.index');
+        }
         $columns = Schema::getColumnListing($table);
         $audit->record($request->user()->id, 'DAT', 'portable_exported', 'export', 0, ['dataset' => $dataset]);
 

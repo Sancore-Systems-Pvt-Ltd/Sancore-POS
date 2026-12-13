@@ -8,6 +8,7 @@
         'overdue_invoice' => ['Overdue customer invoices', 'Past their due date with an amount still outstanding.'],
         'overdue_bill' => ['Overdue supplier bills', 'Past their due date with an amount still unpaid.'],
         'failed_job' => ['Failed background jobs', 'Jobs that stopped with an error and need an administrator.'],
+        'export' => ['Your exports', 'Background exports and private downloads.'],
     ];
 @endphp
 <div class="app-page space-y-6">
