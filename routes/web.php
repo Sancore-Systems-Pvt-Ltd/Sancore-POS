@@ -138,6 +138,11 @@ Route::get('/reports/export/{report}', ReportExportController::class)
     ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:reports.export'])
     ->name('reports.export');
 
+Route::get('/reports/export-jobs/{exportId}', [ReportExportController::class, 'download'])
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:reports.export'])
+    ->whereUuid('exportId')
+    ->name('reports.export.download');
+
 Route::get('/exports/{export}', [AsyncExportController::class, 'show'])
     ->middleware(['auth', 'identity.active', 'identity.session'])->whereUuid('export')->name('exports.show');
 Route::get('/exports/{export}/download', [AsyncExportController::class, 'download'])

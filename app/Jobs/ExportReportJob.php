@@ -2,87 +2,59 @@
 
 namespace App\Jobs;
 
-use App\Domain\Identity\Services\AuthorizationService;
-use App\Http\Controllers\Data\PortableExportController;
 use App\Http\Controllers\Reporting\ReportRegistry;
 use App\Models\User;
+use App\Shared\Services\OperationsAudit;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 final class ExportReportJob implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public readonly string $exportId) {}
+    /**
+     * @param  array<string, mixed>  $query
+     */
+    public function __construct(
+        public readonly string $exportId,
+        public readonly int $userId,
+        public readonly string $report,
+        public readonly array $query,
+    ) {}
 
-    public function handle(): void
+    public function handle(OperationsAudit $audit): void
     {
-        $export = DB::table('async_exports')->where('id', $this->exportId)->first();
-        if ($export === null || $export->status !== 'pending') {
-            return;
-        }
-        $user = User::findOrFail($export->user_id);
-        $path = 'exports/'.$this->exportId.'.csv';
-        $disk = Storage::disk('local');
-        $disk->makeDirectory('exports');
-        $stream = fopen($disk->path($path), 'wb');
-        if ($stream === false) {
-            throw new \RuntimeException('Cannot create export file.');
-        }
-        try {
-            $permission = $export->kind === 'report' ? 'reports.export' : 'protected_data.export';
-            abort_unless(app(AuthorizationService::class)->allows($user, $permission), 403);
-            if ($export->kind === 'report') {
-                $request = Request::create('/reports/export/'.$export->name, 'GET', json_decode($export->filters ?: '{}', true));
-                $request->setUserResolver(fn () => $user);
-                $rows = ReportRegistry::extractRows(ReportRegistry::execute($export->name, $request));
-                $columns = $rows === [] ? [] : array_keys($rows[0]);
-                if ($columns !== []) {
-                    fputcsv($stream, $columns);
+        $user = User::query()->findOrFail($this->userId);
+        $request = Request::create('/reports/export/'.$this->report, 'GET', $this->query);
+        $request->setUserResolver(fn (): User => $user);
+
+        $payload = ReportRegistry::execute($this->report, $request);
+        $rows = ReportRegistry::extractRows($payload);
+
+        $stream = fopen('php://temp', 'w+b');
+        if ($rows !== []) {
+            $columns = array_keys($rows[0]);
+            fputcsv($stream, $columns);
+            foreach ($rows as $row) {
+                $values = [];
+                foreach ($columns as $column) {
+                    $value = $row[$column] ?? null;
+                    $value = is_array($value) ? json_encode($value) : $value;
+                    $values[] = is_string($value) && preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value;
                 }
-                foreach ($rows as $row) {
-                    $this->writeRow($stream, $columns, $row);
-                }
-            } else {
-                $table = PortableExportController::tableFor($export->name);
-                $columns = Schema::getColumnListing($table);
-                fputcsv($stream, $columns);
-                DB::table($table)->orderBy('id')->chunk(500, function ($rows) use ($stream, $columns): void {
-                    foreach ($rows as $row) {
-                        $this->writeRow($stream, $columns, (array) $row);
-                    }
-                });
-            }
-            DB::table('async_exports')->where('id', $this->exportId)->update([
-                'status' => 'ready', 'path' => $path, 'updated_at' => now(),
-            ]);
-        } catch (\Throwable $exception) {
-            fclose($stream);
-            $stream = null;
-            $disk->delete($path);
-            DB::table('async_exports')->where('id', $this->exportId)->update([
-                'status' => 'failed', 'error' => 'Export generation failed.', 'updated_at' => now(),
-            ]);
-            throw $exception;
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
+                fputcsv($stream, $values);
             }
         }
-    }
+        rewind($stream);
+        $csv = stream_get_contents($stream) ?: '';
+        fclose($stream);
 
-    private function writeRow($stream, array $columns, array $row): void
-    {
-        $values = [];
-        foreach ($columns as $column) {
-            $value = $row[$column] ?? null;
-            $value = is_array($value) ? json_encode($value) : $value;
-            $values[] = is_string($value) && preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value;
-        }
-        fputcsv($stream, $values);
+        Storage::disk('local')->put("exports/{$this->exportId}.csv", $csv);
+        $audit->record($this->userId, 'REP', 'report_export_ready', 'report', 0, [
+            'export_id' => $this->exportId,
+            'report' => $this->report,
+        ]);
     }
 }
