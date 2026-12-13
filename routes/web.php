@@ -17,8 +17,17 @@ use App\Http\Controllers\Catalogue\ProductImageController;
 use App\Http\Controllers\Catalogue\ReferenceDataController;
 use App\Http\Controllers\Catalogue\VariantController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Data\DataManagementController;
+use App\Http\Controllers\Data\ItemImportController;
+use App\Http\Controllers\Data\OpeningDueImportController;
+use App\Http\Controllers\Data\OpeningDueTemplateController;
+use App\Http\Controllers\Data\OpeningStockImportController;
+use App\Http\Controllers\Data\PartyExportController;
+use App\Http\Controllers\Data\PartyImportController;
+use App\Http\Controllers\Data\PortableExportController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
+use App\Http\Controllers\Identity\TwoFactorController;
 use App\Http\Controllers\Inventory\InventoryController;
 use App\Http\Controllers\Parties\CustomerHistoryController;
 use App\Http\Controllers\Parties\PartyController;
@@ -26,6 +35,25 @@ use App\Http\Controllers\Payments\CustomerPaymentController;
 use App\Http\Controllers\POS\PosController;
 use App\Http\Controllers\Pricing\PricingController;
 use App\Http\Controllers\Purchasing\PurchasingController;
+use App\Http\Controllers\Reporting\AnalysisReportController;
+use App\Http\Controllers\Reporting\AsyncExportController;
+use App\Http\Controllers\Reporting\FinanceRegisterController;
+use App\Http\Controllers\Reporting\GrossProfitController;
+use App\Http\Controllers\Reporting\ImportJobReportController;
+use App\Http\Controllers\Reporting\InventoryReportController;
+use App\Http\Controllers\Reporting\InvoiceRegisterController;
+use App\Http\Controllers\Reporting\OperationalRegisterController;
+use App\Http\Controllers\Reporting\PartyAgingController;
+use App\Http\Controllers\Reporting\PrintReportController;
+use App\Http\Controllers\Reporting\ReorderAgingController;
+use App\Http\Controllers\Reporting\ReportCatalogueController;
+use App\Http\Controllers\Reporting\ReportExportController;
+use App\Http\Controllers\Reporting\ReportViewController;
+use App\Http\Controllers\Reporting\SalesReportController;
+use App\Http\Controllers\Reporting\SalesSummaryController;
+use App\Http\Controllers\Reporting\StockMovementReportController;
+use App\Http\Controllers\Reporting\StockSummaryController;
+use App\Http\Controllers\Reporting\TenderReconciliationController;
 use App\Http\Controllers\Returns\CustomerReturnController;
 use App\Http\Controllers\Sales\InvoiceDocumentController;
 use App\Http\Controllers\Sales\SalesController;
@@ -42,6 +70,120 @@ Route::get('/', DashboardController::class)
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->name('home');
 
+Route::get('/reports/sales.csv', SalesReportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:reports.export'])
+    ->name('reports.sales.csv');
+
+Route::get('/reports', ReportCatalogueController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.index');
+
+Route::get('/reports/view/{report}', ReportViewController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.show');
+
+Route::get('/reports/inventory', InventoryReportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.inventory');
+
+Route::get('/reports/sales', SalesSummaryController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.sales');
+
+Route::get('/reports/aging/{party}', PartyAgingController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:parties.statements.view'])
+    ->name('reports.aging');
+
+Route::get('/reports/invoices', InvoiceRegisterController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.invoices');
+
+Route::get('/reports/import-jobs', ImportJobReportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'can:manage-organization'])
+    ->name('reports.import-jobs');
+
+Route::get('/reports/analysis/{type}', AnalysisReportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.analysis');
+
+Route::get('/reports/stock', StockSummaryController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.stock');
+
+Route::get('/reports/stock-movement', StockMovementReportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.stock-movement');
+
+Route::get('/reports/tender-reconciliation', TenderReconciliationController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:sessions.view'])
+    ->name('reports.tender-reconciliation');
+
+Route::get('/reports/reorder-aging', ReorderAgingController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.reorder-aging');
+
+Route::get('/reports/register/{type}', OperationalRegisterController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.register');
+
+Route::get('/reports/gross-profit', GrossProfitController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.gross-profit');
+
+Route::get('/reports/finance/{type}', FinanceRegisterController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:parties.statements.view'])
+    ->name('reports.finance');
+
+Route::get('/reports/export/{report}', ReportExportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:reports.export'])
+    ->name('reports.export');
+
+Route::get('/reports/export-jobs/{exportId}', [ReportExportController::class, 'download'])
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view', 'permission:reports.export'])
+    ->whereUuid('exportId')
+    ->name('reports.export.download');
+
+Route::get('/exports/{export}', [AsyncExportController::class, 'show'])
+    ->middleware(['auth', 'identity.active', 'identity.session'])->whereUuid('export')->name('exports.show');
+Route::get('/exports/{export}/download', [AsyncExportController::class, 'download'])
+    ->middleware(['auth', 'identity.active', 'identity.session'])->whereUuid('export')->name('exports.download');
+
+Route::get('/reports/print/{report}', PrintReportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:reports.view'])
+    ->name('reports.print');
+
+Route::get('/data', DataManagementController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session'])
+    ->name('data.index');
+
+Route::post('/data/import/opening-dues', OpeningDueImportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'can:manage-organization'])
+    ->name('data.import.opening-dues');
+
+Route::get('/data/import/opening-dues/template', OpeningDueTemplateController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'can:manage-organization'])
+    ->name('data.import.opening-dues.template');
+
+Route::get('/data/export/parties', PartyExportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:protected_data.export'])
+    ->name('data.export.parties');
+
+Route::post('/data/import/opening-stock', OpeningStockImportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'can:manage-organization'])
+    ->name('data.import.opening-stock');
+
+Route::post('/data/import/parties', PartyImportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'can:manage-organization'])
+    ->name('data.import.parties');
+
+Route::post('/data/import/items', ItemImportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'can:manage-organization'])
+    ->name('data.import.items');
+
+Route::get('/data/export/{dataset}', PortableExportController::class)
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:protected_data.export'])
+    ->name('data.export.dataset');
+
 Route::view('/about', 'welcome')->name('about');
 
 Route::get('/login', [SetupSessionController::class, 'create'])->name('login');
@@ -49,6 +191,9 @@ Route::post('/login', [SetupSessionController::class, 'store'])
     ->middleware('throttle:10,1')->name('login.store');
 Route::post('/logout', [SetupSessionController::class, 'destroy'])
     ->middleware(['auth', 'identity.active'])->name('logout');
+Route::get('/two-factor-challenge', [SetupSessionController::class, 'challenge'])->name('two-factor.challenge');
+Route::post('/two-factor-challenge', [SetupSessionController::class, 'verifyChallenge'])
+    ->middleware('throttle:10,1')->name('two-factor.verify');
 
 Route::middleware('guest')->group(function () {
     Route::get('/forgot-password', [PasswordResetLinkController::class, 'create'])
@@ -74,6 +219,9 @@ Route::prefix('identity')->name('identity.')
             ->middleware('permission:identity.roles.assign')->name('roles.update');
         Route::delete('/sessions/{session}', [IdentityController::class, 'revokeSession'])
             ->middleware('permission:identity.sessions.revoke')->name('sessions.revoke');
+        Route::get('/two-factor', [TwoFactorController::class, 'show'])->name('two-factor.show');
+        Route::post('/two-factor/enable', [TwoFactorController::class, 'enable'])->name('two-factor.enable');
+        Route::delete('/two-factor', [TwoFactorController::class, 'destroy'])->name('two-factor.destroy');
     });
 
 Route::prefix('approvals')->name('approvals.')
@@ -255,6 +403,9 @@ Route::prefix('parties')->name('parties.')
             ->middleware('permission:parties.customers.manage')->whereNumber('party')->name('addresses.store');
         Route::post('/customers/{customer}/credit-policies', [PartyController::class, 'creditPolicy'])
             ->middleware('permission:parties.credit.manage')->whereNumber('customer')->name('credit-policies.store');
+        Route::post('/customers/{customer}/anonymize', [PartyController::class, 'anonymize'])
+            ->middleware(['can:manage-organization', 'permission:parties.customers.manage'])
+            ->whereNumber('customer')->name('customers.anonymize');
         Route::post('/customers/{customer}/price-lists', [PartyController::class, 'assignPriceList'])
             ->middleware(['permission:parties.customers.manage', 'permission:pricing.price_lists.manage'])
             ->whereNumber('customer')->name('price-lists.store');
@@ -359,6 +510,7 @@ Route::prefix('returns')->name('returns.')
         Route::post('/', [CustomerReturnController::class, 'store'])->middleware('permission:returns.manage')->name('store');
         Route::post('/financial-credits', [CustomerReturnController::class, 'financialCredit'])->middleware('permission:returns.credits.post')->name('credits.financial');
         Route::post('/{return}/approve', [CustomerReturnController::class, 'approve'])->middleware('permission:returns.approve')->whereNumber('return')->name('approve');
+        Route::post('/{return}/void', [CustomerReturnController::class, 'void'])->middleware('permission:returns.manage')->whereNumber('return')->name('void');
         Route::post('/{return}/receive', [CustomerReturnController::class, 'receive'])->middleware('permission:returns.receive')->whereNumber('return')->name('receive');
         Route::post('/credits/{credit}/refund', [CustomerReturnController::class, 'refund'])->middleware('permission:refunds.process')->whereNumber('credit')->name('refund');
         Route::post('/refunds/{refund}/status', [CustomerReturnController::class, 'refundStatus'])->middleware('permission:refunds.process')->whereNumber('refund')->name('refunds.status');

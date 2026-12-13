@@ -97,6 +97,19 @@ final class CustomerReturnService
         }, 3);
     }
 
+    public function void(User $actor, int $returnId, string $reason): void
+    {
+        DB::transaction(function () use ($actor, $returnId, $reason): void {
+            $return = DB::table('customer_returns')->where('id', $returnId)->lockForUpdate()->first();
+            if ($return === null || ! in_array($return->status, ['requested', 'approved'], true)
+                || DB::table('credit_notes')->where('customer_return_id', $returnId)->exists()) {
+                throw new BusinessRuleException('A fulfilled or credited return cannot be voided.', 'return_not_voidable');
+            }
+            DB::table('customer_returns')->where('id', $returnId)->update(['status' => 'cancelled', 'updated_at' => now()]);
+            $this->audit->record($actor->id, 'RET', 'customer_return_voided', 'customer_return', $returnId, ['reason' => $reason]);
+        }, 3);
+    }
+
     public function receiveAndCredit(User $actor, int $returnId, array $received, string $postingKey): int
     {
         return DB::transaction(function () use ($actor, $returnId, $received, $postingKey): int {

@@ -91,6 +91,15 @@ final class CustomerReturnController extends Controller
         return $this->operate($request, fn () => $returns->approve($request->user(), $return), 'Return approved.', redirect: route('returns.show', $return));
     }
 
+    public function void(Request $request, int $return, CustomerReturnService $returns, AuthorizationService $authorization): JsonResponse|RedirectResponse
+    {
+        $this->authorizeReturn($request, $return, PermissionCode::ReturnsManage, $authorization);
+        $data = $request->validate(['reason' => ['required', 'string', 'max:1000']]);
+
+        return $this->operate($request, fn () => $returns->void($request->user(), $return, $data['reason']),
+            'Return voided.', redirect: route('returns.show', $return));
+    }
+
     public function receive(Request $request, int $return, CustomerReturnService $returns, AuthorizationService $authorization): JsonResponse|RedirectResponse
     {
         $this->authorizeReturn($request, $return, PermissionCode::ReturnsReceive, $authorization);

@@ -28,8 +28,10 @@ final class PartyStatement
             ->whereIn('debit_entry_id', $entryIds)->whereDate('effective_date', '<=', $asOf);
         $creditAllocations = DB::table($allocationsTable)
             ->whereIn('credit_entry_id', $entryIds)->whereDate('effective_date', '<=', $asOf);
-        $debitAllocations->whereNull('reversed_at');
-        $creditAllocations->whereNull('reversed_at');
+        $debitAllocations->where(fn ($query) => $query->whereNull('reversed_at')
+            ->orWhereDate('reversed_at', '>', $asOf));
+        $creditAllocations->where(fn ($query) => $query->whereNull('reversed_at')
+            ->orWhereDate('reversed_at', '>', $asOf));
         $allocatedByDebit = $entryIds->isEmpty() ? collect() : $debitAllocations
             ->select('debit_entry_id')->selectRaw('SUM(amount_minor) as total')->groupBy('debit_entry_id')->pluck('total', 'debit_entry_id');
         $allocatedByCredit = $entryIds->isEmpty() ? collect() : $creditAllocations

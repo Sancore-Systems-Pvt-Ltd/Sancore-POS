@@ -29,6 +29,7 @@
     $groups = [
         ['label' => 'Workspace', 'items' => [
             ['label' => 'Overview', 'route' => 'home', 'mark' => 'OV', 'visible' => true],
+            ['label' => 'Reports', 'route' => 'reports.index', 'mark' => 'RP', 'visible' => $user?->can('reports.view')],
             ['label' => 'Notifications', 'route' => 'notifications.index', 'mark' => 'NT', 'visible' => true, 'badge' => $notificationCount],
         ]],
         ['label' => 'Sales', 'items' => [
@@ -56,10 +57,12 @@
         ['label' => 'Pricing & tax', 'route' => 'pricing.index', 'mark' => 'PR', 'visible' => $user?->can('pricing.view')],
         ['label' => 'Team & access', 'route' => 'identity.index', 'mark' => 'TM', 'visible' => $user?->can('identity.users.view')],
         ['label' => 'Setup verification', 'route' => 'setup-sales.show', 'mark' => 'SV', 'visible' => $user?->can('sales.setup.view')],
+        ['label' => 'Data import & export', 'route' => 'data.index', 'mark' => 'DT', 'visible' => $user?->can('manage-organization') || $user?->can('protected_data.export')],
+        ['label' => 'Two-factor auth', 'route' => 'identity.two-factor.show', 'mark' => '2F', 'visible' => true],
         ['label' => 'Audit log', 'route' => 'audit.index', 'mark' => 'AU', 'visible' => $user?->can('identity.audit.view')],
     ];
     $settingsVisible = collect($settingsItems)->contains('visible', true);
-    $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*', 'audit.*');
+    $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*', 'data.*', 'audit.*');
     $current = collect($groups)->flatMap(fn ($group) => collect($group['items'])->map(fn ($item) => $item + ['group' => $group['label']]))
         ->concat(collect($settingsItems)->map(fn ($item) => $item + ['group' => 'Settings']))
         ->first(fn ($item) => request()->routeIs($item['route'] === 'home' ? 'home' : preg_replace('/\.index$/', '', $item['route']).'*'));

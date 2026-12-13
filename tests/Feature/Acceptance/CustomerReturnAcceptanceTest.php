@@ -16,6 +16,22 @@ final class CustomerReturnAcceptanceTest extends TestCase
     use ComputerShopFixture;
     use RefreshDatabase;
 
+    public function test_requested_return_can_be_voided_but_a_credited_return_cannot(): void
+    {
+        $f = $this->shop();
+        $session = $this->openSession($f['cashier'], $f['register']);
+        $invoice = $this->cashSale($f, $session, $f['mouse'], '1', 150000, ['customer_id' => $f['business']])['invoice_id'];
+        $line = (int) DB::table('sales_invoice_lines')->where('sales_invoice_id', $invoice)->value('id');
+        $return = $this->actingAs($f['manager'])->postJson('/returns', [
+            'sales_invoice_id' => $invoice, 'reason' => 'Customer request',
+            'lines' => [['sales_invoice_line_id' => $line, 'quantity' => '1']],
+        ])->assertCreated()->json('data.customer_return_id');
+        $this->postJson("/returns/{$return}/void", ['reason' => 'Customer withdrew request'])->assertOk();
+        $this->assertDatabaseHas('customer_returns', ['id' => $return, 'status' => 'cancelled']);
+        $this->postJson("/returns/{$return}/void", ['reason' => 'Again'])
+            ->assertConflict()->assertJsonPath('code', 'return_not_voidable');
+    }
+
     public function test_at13_receives_good_and_damaged_units_at_original_value_and_caps_refunds(): void
     {
         $f = $this->shop();

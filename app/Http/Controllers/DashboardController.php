@@ -2,25 +2,53 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Inventory\Services\InventoryLedger;
+use App\Domain\Pricing\Services\ExactMath;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 final class DashboardController extends Controller
 {
-    public function __invoke(Request $request): View
+    public function __invoke(Request $request, InventoryLedger $inventory, AuthorizationService $authorization): View
     {
         $user = $request->user();
         $today = now()->toDateString();
         $settings = DB::table('business_settings')->where('id', 1)->first();
+        $stockExceptions = 0;
+        $locations = [];
+        if ($authorization->allows($user, 'reports.view')) {
+            $locations = DB::table('locations')->where('active', true)->pluck('id')->filter(
+                fn ($id): bool => $authorization->allows($user, 'reports.view', (int) $id)
+            )->map(fn ($id): int => (int) $id)->values()->all();
+            $reorderItems = DB::table('item_variants')->where('active', true)->whereNotNull('reorder_level')
+                ->get(['id', 'reorder_level']);
+            foreach ($locations as $location) {
+                foreach ($reorderItems as $item) {
+                    if ($inventory->available((int) $location, (int) $item->id)
+                        <= ExactMath::parseQuantity((string) $item->reorder_level)) {
+                        $stockExceptions++;
+                    }
+                }
+            }
+        }
 
         $salesToday = DB::table('sales_invoices')
             ->where('invoice_date', $today)
-            ->where('status', 'posted');
+            ->where('status', 'posted')
+            ->when($locations !== [], fn ($query) => $query->whereIn('location_id', $locations));
+
+        $creditsToday = (int) DB::table('credit_notes as credit')
+            ->join('sales_invoices as invoice', 'invoice.id', '=', 'credit.sales_invoice_id')
+            ->where('credit.status', 'posted')
+            ->whereDate('credit.posted_at', $today)
+            ->when($locations !== [], fn ($query) => $query->whereIn('invoice.location_id', $locations))
+            ->sum('credit.amount_minor');
 
         $metrics = [
             'sales_count' => (clone $salesToday)->count(),
-            'sales_minor' => (int) (clone $salesToday)->sum('total_minor'),
+            'sales_minor' => (int) (clone $salesToday)->sum('total_minor') - $creditsToday,
             'open_orders' => DB::table('sales_orders')->whereIn('status', ['draft', 'confirmed', 'partially_fulfilled'])->count(),
             'active_sessions' => DB::table('cash_sessions')->whereIn('status', ['open', 'counted', 'closed'])->count(),
             'pending_returns' => DB::table('customer_returns')->whereIn('status', ['requested', 'approved'])->count(),
@@ -29,6 +57,18 @@ final class DashboardController extends Controller
             'active_staff' => DB::table('users')->where('active', true)->count(),
             'locations' => DB::table('locations')->where('active', true)->count(),
             'registers' => DB::table('registers')->where('active', true)->count(),
+            'customer_due_minor' => max(0, (int) DB::table('customer_receivable_entries')
+                ->selectRaw("SUM(CASE WHEN direction = 'debit' THEN amount_minor ELSE -amount_minor END) as balance")
+                ->value('balance')),
+            'supplier_due_minor' => max(0, (int) DB::table('supplier_payable_entries')
+                ->selectRaw("SUM(CASE WHEN direction = 'credit' THEN amount_minor ELSE -amount_minor END) as balance")
+                ->value('balance')),
+            'cash_variance_minor' => (int) DB::table('cash_sessions as session')
+                ->join('registers as register', 'register.id', '=', 'session.register_id')
+                ->whereDate('session.closed_at', $today)
+                ->when($locations !== [], fn ($query) => $query->whereIn('register.location_id', $locations))
+                ->sum('session.variance_minor'),
+            'stock_exceptions' => $stockExceptions,
         ];
 
         $quickActions = collect([
