@@ -42,9 +42,23 @@ final class SessionService
             return false;
         }
 
+        $idleMinutes = $this->idleTimeoutMinutes();
+        if ($session->last_activity_at !== null && $session->last_activity_at->copy()->addMinutes($idleMinutes)->isPast()) {
+            $session->forceFill(['revoked_at' => now()])->save();
+
+            return false;
+        }
+
         $session->forceFill(['last_activity_at' => now()])->save();
 
         return true;
+    }
+
+    public function idleTimeoutMinutes(): int
+    {
+        $configured = DB::table('business_settings')->where('id', 1)->value('idle_timeout_minutes');
+
+        return max(1, (int) ($configured ?? 15));
     }
 
     public function revokeCurrent(Request $request, ?int $actorId = null): void

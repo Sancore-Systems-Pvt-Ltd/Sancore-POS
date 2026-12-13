@@ -27,6 +27,7 @@ use App\Http\Controllers\Data\PartyImportController;
 use App\Http\Controllers\Data\PortableExportController;
 use App\Http\Controllers\Identity\ApprovalController;
 use App\Http\Controllers\Identity\IdentityController;
+use App\Http\Controllers\Identity\TwoFactorController;
 use App\Http\Controllers\Inventory\InventoryController;
 use App\Http\Controllers\Parties\CustomerHistoryController;
 use App\Http\Controllers\Parties\PartyController;
@@ -179,6 +180,9 @@ Route::post('/login', [SetupSessionController::class, 'store'])
     ->middleware('throttle:10,1')->name('login.store');
 Route::post('/logout', [SetupSessionController::class, 'destroy'])
     ->middleware(['auth', 'identity.active'])->name('logout');
+Route::get('/two-factor-challenge', [SetupSessionController::class, 'challenge'])->name('two-factor.challenge');
+Route::post('/two-factor-challenge', [SetupSessionController::class, 'verifyChallenge'])
+    ->middleware('throttle:10,1')->name('two-factor.verify');
 
 Route::middleware('guest')->group(function () {
     Route::get('/forgot-password', [PasswordResetLinkController::class, 'create'])
@@ -204,6 +208,9 @@ Route::prefix('identity')->name('identity.')
             ->middleware('permission:identity.roles.assign')->name('roles.update');
         Route::delete('/sessions/{session}', [IdentityController::class, 'revokeSession'])
             ->middleware('permission:identity.sessions.revoke')->name('sessions.revoke');
+        Route::get('/two-factor', [TwoFactorController::class, 'show'])->name('two-factor.show');
+        Route::post('/two-factor/enable', [TwoFactorController::class, 'enable'])->name('two-factor.enable');
+        Route::delete('/two-factor', [TwoFactorController::class, 'destroy'])->name('two-factor.destroy');
     });
 
 Route::prefix('approvals')->name('approvals.')
@@ -385,6 +392,9 @@ Route::prefix('parties')->name('parties.')
             ->middleware('permission:parties.customers.manage')->whereNumber('party')->name('addresses.store');
         Route::post('/customers/{customer}/credit-policies', [PartyController::class, 'creditPolicy'])
             ->middleware('permission:parties.credit.manage')->whereNumber('customer')->name('credit-policies.store');
+        Route::post('/customers/{customer}/anonymize', [PartyController::class, 'anonymize'])
+            ->middleware(['can:manage-organization', 'permission:parties.customers.manage'])
+            ->whereNumber('customer')->name('customers.anonymize');
         Route::post('/customers/{customer}/price-lists', [PartyController::class, 'assignPriceList'])
             ->middleware(['permission:parties.customers.manage', 'permission:pricing.price_lists.manage'])
             ->whereNumber('customer')->name('price-lists.store');

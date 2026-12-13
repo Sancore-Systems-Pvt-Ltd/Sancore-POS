@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Parties;
 
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\AuthorizationService;
+use App\Domain\Parties\Actions\PartyAnonymizer;
 use App\Domain\Parties\Actions\PartyWriter;
 use App\Domain\Parties\Services\PartyStatement;
 use App\Http\Controllers\Controller;
@@ -102,6 +103,18 @@ final class PartyController extends Controller
         $id = $writer->addCustomer($request->user(), $party, $data);
 
         return $this->saved($request, 'Customer account added.', $party, 201, ['customer_id' => $id]);
+    }
+
+    public function anonymize(Request $request, int $customer, PartyAnonymizer $anonymizer): JsonResponse|RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $anonymizer->anonymizeCustomer($request->user(), $customer, $data['reason']);
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Customer personal data anonymized.', 'customer_id' => $customer]);
+        }
+
+        return back()->with('status', 'Customer personal data anonymized.');
     }
 
     public function supplier(Request $request, int $party, PartyWriter $writer): JsonResponse|RedirectResponse

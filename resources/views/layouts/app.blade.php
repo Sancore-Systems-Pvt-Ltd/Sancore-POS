@@ -58,6 +58,7 @@
         ['label' => 'Team & access', 'route' => 'identity.index', 'mark' => 'TM', 'visible' => $user?->can('identity.users.view')],
         ['label' => 'Setup verification', 'route' => 'setup-sales.show', 'mark' => 'SV', 'visible' => $user?->can('sales.setup.view')],
         ['label' => 'Data import & export', 'route' => 'data.index', 'mark' => 'DT', 'visible' => $user?->can('manage-organization') || $user?->can('protected_data.export')],
+        ['label' => 'Two-factor auth', 'route' => 'identity.two-factor.show', 'mark' => '2F', 'visible' => true],
         ['label' => 'Audit log', 'route' => 'audit.index', 'mark' => 'AU', 'visible' => $user?->can('identity.audit.view')],
     ];
     $settingsVisible = collect($settingsItems)->contains('visible', true);
