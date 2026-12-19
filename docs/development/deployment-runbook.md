@@ -27,7 +27,7 @@ php artisan queue:restart
 5. Run `php artisan pos:backup-daily` once and check the archive appears in `POS_BACKUP_PATH`, then `php artisan pos:restore <archive> --verify-only`.
 
 ## 4. Scheduler & Queue Worker
-- Run `php artisan schedule:run` every minute via cron / Windows Task Scheduler for the encrypted daily backup (`pos:backup-daily` at `02:00`, 30 daily archives kept).
+- Run `php artisan schedule:run` every minute via cron / Windows Task Scheduler for the encrypted daily backup (`pos:backup-daily` at `02:00`). It keeps `POS_BACKUP_RETENTION_DAYS` daily archives (default 30; lower values are raised to 30 to keep `NFR-08`'s 30 restore points).
 - Run `php artisan queue:work --tries=3 --timeout=120` under Supervisor / systemd / Windows service for background report exports (`NFR-03`).
 
 ## 5. Availability Monitoring (`NFR-06`, `NFR-18`)
@@ -36,8 +36,22 @@ php artisan queue:restart
 - `200` with `"status":"ok"`: all checks passed. `200` with `"status":"degraded"`: the POS is serving sales but an administrator must act (see the `warn` check). `503` with `"status":"fail"`: the database, cache or private storage is not working, so count the minute as unavailable. Any other response or a timeout also counts as unavailable.
 - Checks: database (reads `business_settings`), cache write/read, private storage write/read, queue (oldest waiting job over `POS_HEALTH_QUEUE_MAX_WAIT_MINUTES`, default 15, or any failed job in 24 hours), and backup (newest archive in `POS_BACKUP_PATH` older than `POS_HEALTH_BACKUP_MAX_AGE_HOURS`, default 26).
 - Alert on `503` and on `degraded`. Availability for the month = minutes not unavailable ÷ minutes in the month, excluding agreed maintenance windows; the target is 99.5%. Record the monitoring service, its owner and the monthly figure.
+- The `postings` check warns when a rejected posting has been unresolved for longer than `POS_HEALTH_CONFLICT_MAX_AGE_HOURS` (default 24); see section 5.1.
 - Failed checks are logged as `Health check failed.` with the check name and exception type (no exception text).
 - `/up` stays as Laravel's unauthenticated liveness probe for the load balancer; it does not check the database.
+
+### 5.1 Rejected postings (`NFR-18`)
+Postings are atomic, so a rejected sale or stock movement leaves nothing half-posted. When the rejection comes from a conflict rather than a data-entry mistake it is recorded in `posting_conflicts` and listed under **Notifications → Rejected postings** for users with `administration.jobs.view`:
+
+| Category | Rules |
+|---|---|
+| idempotency | `pos_request_conflict` (a completion key reused with different cart details) |
+| stock | `insufficient_stock`, `serial_unavailable`, `receipt_stock_unavailable`, `receipt_serial_unavailable`, `supplier_return_stock_unavailable` |
+| costing | `insufficient_cost_layers`, `return_cost_layer_missing`, `receipt_cost_consumed` |
+| period | `closed_period_posting`, `later_period_closed` |
+| database | deadlock or lock wait timeout after the transaction's retries |
+
+Open each one, check whether the sale or movement was re-entered or still needs to be, and record what was done. A resolution can be recorded once and is written to the operations audit log. The rule list is in `config/pos.php` (`posting_conflicts`).
 
 ## 6. Staging Acceptance Environment
 - Provision a separate staging database and `APP_ENV=staging` with representative data.

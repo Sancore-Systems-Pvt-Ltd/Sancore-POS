@@ -33,7 +33,7 @@ final class PosBackupDaily extends Command
             }
         }
 
-        $cutoff = now()->subDays(30)->startOfDay()->getTimestamp();
+        $cutoff = now()->subDays((int) config('pos.backup_retention_days'))->startOfDay()->getTimestamp();
         // Also prune archives named by the earlier scheduler closure (pos-backup-YYYY-MM-DD_HHMMSS.zip).
         $daily = [...(glob($directory.DIRECTORY_SEPARATOR.'pos-????-??-??-??????.zip') ?: []),
             ...(glob($directory.DIRECTORY_SEPARATOR.'pos-backup-????-??-??_??????.zip') ?: [])];

@@ -14,7 +14,8 @@ use Throwable;
  * exception text is never returned because it can carry SQL, paths or connection details.
  *
  * - fail: the application cannot serve sales (database, cache/sessions or private file storage) -> HTTP 503.
- * - warn: the application serves sales but needs an administrator (queue backlog, failed jobs, stale backup).
+ * - warn: the application serves sales but needs an administrator (queue backlog, failed jobs, stale backup,
+ *   posting conflicts left unresolved).
  */
 final class HealthCheck
 {
@@ -29,6 +30,7 @@ final class HealthCheck
             'storage' => $this->measure('storage', fn (): array => $this->storage()),
             'queue' => $this->measure('queue', fn (): array => $this->queue()),
             'backup' => $this->measure('backup', fn (): array => $this->backup()),
+            'postings' => $this->measure('postings', fn (): array => $this->postings()),
         ];
         $statuses = array_column($checks, 'status');
         $status = in_array('fail', $statuses, true) ? 'fail' : (in_array('warn', $statuses, true) ? 'degraded' : 'ok');
@@ -87,6 +89,24 @@ final class HealthCheck
         }
 
         return ['ok', 'Queue is processing and no jobs failed in the last 24 hours.'];
+    }
+
+    /**
+     * NFR-18: rejected postings that nobody has resolved yet.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function postings(): array
+    {
+        $maxAge = (int) config('pos.health.conflict_max_age_hours');
+        $stale = DB::table('posting_conflicts')->whereNull('resolved_at')->where('occurred_at', '<', now()->subHours($maxAge))->count();
+        $open = DB::table('posting_conflicts')->whereNull('resolved_at')->count();
+
+        if ($stale > 0) {
+            return ['warn', "{$stale} rejected posting(s) unresolved for over {$maxAge} hours."];
+        }
+
+        return ['ok', $open === 0 ? 'No unresolved posting conflicts.' : "{$open} recent rejected posting(s) awaiting review."];
     }
 
     /** @return array{0: string, 1: string} */

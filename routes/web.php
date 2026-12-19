@@ -576,6 +576,10 @@ Route::middleware(['auth', 'identity.active', 'identity.session'])->group(functi
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::get('/notifications/failed-jobs/{uuid}', [NotificationController::class, 'failedJob'])->middleware('permission:administration.jobs.view')
         ->whereUuid('uuid')->name('notifications.failed-jobs.show');
+    Route::get('/notifications/posting-conflicts/{conflict}', [NotificationController::class, 'postingConflict'])
+        ->middleware('permission:administration.jobs.view')->whereNumber('conflict')->name('notifications.posting-conflicts.show');
+    Route::post('/notifications/posting-conflicts/{conflict}/resolve', [NotificationController::class, 'resolvePostingConflict'])
+        ->middleware('permission:administration.jobs.view')->whereNumber('conflict')->name('notifications.posting-conflicts.resolve');
 
     Route::get('/customers', [CustomerHistoryController::class, 'index'])->middleware('permission:parties.view')->name('customers.index');
     Route::get('/customers/{customer}', [CustomerHistoryController::class, 'show'])->middleware('permission:parties.view')

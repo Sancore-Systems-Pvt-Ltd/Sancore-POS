@@ -8,6 +8,7 @@
         'overdue_invoice' => ['Overdue customer invoices', 'Past their due date with an amount still outstanding.'],
         'overdue_bill' => ['Overdue supplier bills', 'Past their due date with an amount still unpaid.'],
         'failed_job' => ['Failed background jobs', 'Jobs that stopped with an error and need an administrator.'],
+        'posting_conflict' => ['Rejected postings', 'Sales or stock postings rejected by a conflict. Check each one and record how it was resolved.'],
         'export' => ['Your exports', 'Background exports and private downloads.'],
     ];
 @endphp

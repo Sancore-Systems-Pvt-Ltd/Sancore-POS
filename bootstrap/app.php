@@ -4,6 +4,7 @@ use App\Http\Controllers\Administration\HealthController;
 use App\Http\Middleware\EnforceHttps;
 use App\Http\Middleware\EnsureActiveIdentity;
 use App\Http\Middleware\EnsureValidAuthSession;
+use App\Http\Middleware\RecordPostingConflicts;
 use App\Http\Middleware\ReportMetadata;
 use App\Http\Middleware\RequirePermission;
 use App\Shared\Exceptions\BusinessRuleException;
@@ -29,7 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Global, after TrustProxies (so X-Forwarded-Proto from a trusted proxy counts) and before the route's session
         // middleware, so a plain-HTTP request never reaches a session or a controller (NFR-09).
         $middleware->append(EnforceHttps::class);
-        $middleware->web(append: [ReportMetadata::class]);
+        $middleware->web(append: [ReportMetadata::class, RecordPostingConflicts::class]);
         $middleware->alias([
             'identity.active' => EnsureActiveIdentity::class,
             'identity.session' => EnsureValidAuthSession::class,

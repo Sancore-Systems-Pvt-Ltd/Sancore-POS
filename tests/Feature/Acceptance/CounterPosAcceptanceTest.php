@@ -197,6 +197,11 @@ final class CounterPosAcceptanceTest extends TestCase
         $this->actingAs($f['cashier2'])->postJson('/pos/quote', [
             'register_id' => $f['register'], 'lines' => [['item_variant_id' => $f['mouse'], 'quantity' => '1']],
         ])->assertConflict()->assertJsonPath('code', 'register_not_assigned');
+
+        // NFR-18: the lost race is recorded for administrators; the data-entry rejection is not.
+        $this->assertDatabaseCount('posting_conflicts', 1);
+        $this->assertDatabaseHas('posting_conflicts', ['rule_code' => 'insufficient_stock', 'category' => 'stock',
+            'method' => 'POST', 'path' => '/pos/complete', 'actor_id' => $f['cashier2']->id, 'resolved_at' => null]);
     }
 
     public function test_at10_completion_is_idempotent_and_recoverable(): void
