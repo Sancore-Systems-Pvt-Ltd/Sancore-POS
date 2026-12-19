@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Administration\HealthController;
+use App\Http\Middleware\EnforceHttps;
 use App\Http\Middleware\EnsureActiveIdentity;
 use App\Http\Middleware\EnsureValidAuthSession;
 use App\Http\Middleware\ReportMetadata;
@@ -25,6 +26,9 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Global, after TrustProxies (so X-Forwarded-Proto from a trusted proxy counts) and before the route's session
+        // middleware, so a plain-HTTP request never reaches a session or a controller (NFR-09).
+        $middleware->append(EnforceHttps::class);
         $middleware->web(append: [ReportMetadata::class]);
         $middleware->alias([
             'identity.active' => EnsureActiveIdentity::class,

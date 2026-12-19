@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Support\DatabaseClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
@@ -11,12 +12,27 @@ final class PosBackup extends Command
 {
     protected $signature = 'pos:backup {archive}';
 
-    protected $description = 'Create a database and private attachment backup archive';
+    protected $description = 'Create a database and private attachment backup archive, encrypted with POS_BACKUP_PASSWORD';
 
     public function handle(): int
     {
         if (! class_exists(ZipArchive::class)) {
             $this->error('The PHP zip extension is required.');
+
+            return self::FAILURE;
+        }
+        // NFR-08: every entry is AES-256 encrypted. A shop install refuses to write an unencrypted archive; only local
+        // development and tests may, with a warning.
+        $password = (string) config('pos.backup_password');
+        if ($password === '' && ! app()->environment(['local', 'testing'])) {
+            $this->error('POS_BACKUP_PASSWORD is not set. Backups contain customer and financial data and must be encrypted.');
+
+            return self::FAILURE;
+        }
+        if ($password === '') {
+            $this->warn('POS_BACKUP_PASSWORD is not set: writing an UNENCRYPTED archive (local/testing only).');
+        } elseif (! ZipArchive::isEncryptionMethodSupported(ZipArchive::EM_AES_256)) {
+            $this->error('This PHP zip extension cannot write AES-256 encrypted archives.');
 
             return self::FAILURE;
         }
@@ -27,9 +43,15 @@ final class PosBackup extends Command
 
             return self::FAILURE;
         }
-        $binary = dirname(PHP_BINARY).DIRECTORY_SEPARATOR.'..'.DIRECTORY_SEPARATOR.'mysql'.DIRECTORY_SEPARATOR.'bin'.DIRECTORY_SEPARATOR.'mysqldump.exe';
+        $binary = DatabaseClient::find('mysqldump');
+        if ($binary === null) {
+            $this->error('No database dump tool found (mariadb-dump or mysqldump).');
+
+            return self::FAILURE;
+        }
+        // --no-tablespaces: MySQL 8 otherwise needs the PROCESS privilege for a non-root account.
         $dump = new Process([
-            is_file($binary) ? $binary : 'mariadb-dump', '--single-transaction', '--routines', '--triggers',
+            $binary, '--single-transaction', '--routines', '--triggers', '--no-tablespaces',
             '--host='.$config['host'], '--port='.(string) $config['port'],
             '--user='.$config['username'], $config['database'],
         ]);
@@ -64,10 +86,27 @@ final class PosBackup extends Command
             }
         }
         $zip->addFromString('manifest.json', json_encode([
-            'format' => 1, 'created_at' => now()->toIso8601String(),
+            'format' => 1, 'created_at' => now()->toIso8601String(), 'encrypted' => $password !== '',
             'database_sha256' => hash('sha256', $sql), 'files' => $files,
         ], JSON_THROW_ON_ERROR));
-        $zip->close();
+        if ($password !== '') {
+            for ($index = 0; $index < $zip->numFiles; $index++) {
+                if (! $zip->setEncryptionIndex($index, ZipArchive::EM_AES_256, $password)) {
+                    $zip->close();
+                    @unlink($archivePath);
+                    $this->error('Cannot encrypt the backup archive.');
+
+                    return self::FAILURE;
+                }
+            }
+        }
+        if (! $zip->close()) {
+            @unlink($archivePath);
+            $this->error('Cannot write the backup archive.');
+
+            return self::FAILURE;
+        }
+        @chmod($archivePath, 0600);
         $this->info('Backup created at '.$archivePath);
 
         return self::SUCCESS;

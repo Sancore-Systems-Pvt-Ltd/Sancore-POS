@@ -12,6 +12,15 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
+        // Roles and permissions only on a shop install: the demo account has a known password. Create the first
+        // administrator there with `php artisan pos:create-admin`.
+        if (! app()->environment(['local', 'testing'])) {
+            $this->call(IdentitySeeder::class);
+            $this->command?->warn('Skipped the demo user outside local/testing. Run "php artisan pos:create-admin <email>".');
+
+            return;
+        }
+
         User::query()->firstOrCreate(
             ['email' => 'maya@example.com'],
             [

@@ -34,7 +34,10 @@ final class PosBackupDaily extends Command
         }
 
         $cutoff = now()->subDays(30)->startOfDay()->getTimestamp();
-        foreach (glob($directory.DIRECTORY_SEPARATOR.'pos-????-??-??-??????.zip') ?: [] as $path) {
+        // Also prune archives named by the earlier scheduler closure (pos-backup-YYYY-MM-DD_HHMMSS.zip).
+        $daily = [...(glob($directory.DIRECTORY_SEPARATOR.'pos-????-??-??-??????.zip') ?: []),
+            ...(glob($directory.DIRECTORY_SEPARATOR.'pos-backup-????-??-??_??????.zip') ?: [])];
+        foreach ($daily as $path) {
             if (is_file($path) && filemtime($path) < $cutoff && ! unlink($path)) {
                 Log::warning('Could not prune expired POS backup', ['path' => $path]);
             }

@@ -1,9 +1,10 @@
 # Deployment and Rollback Runbook (`NFR-19`)
 
 ## 1. Production Environment Requirements
-- Serve from `public/` over **HTTPS** (`APP_URL=https://...`).
-- Set `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`.
-- Inject database credentials, `APP_KEY`, mail credentials, `POS_BACKUP_PATH` and `POS_HEALTH_TOKEN` from the deployment secret store (never commit `.env`).
+- Serve from `public/` over **HTTPS** (`APP_URL=https://...`) with a valid certificate, including on a server inside the shop.
+- Set `APP_ENV=production` and `APP_DEBUG=false`. In production the app redirects HTTP to HTTPS (non-GET requests over HTTP are refused), sends HSTS, generates `https://` links and marks session cookies Secure (`POS_FORCE_HTTPS`, default on). Behind a TLS-terminating proxy or load balancer set `TRUSTED_PROXIES` to its address (or `*` when only the proxy can reach the app), otherwise every request loops to HTTPS.
+- Inject database credentials, `APP_KEY`, mail credentials, `POS_BACKUP_PATH`, `POS_BACKUP_PASSWORD` and `POS_HEALTH_TOKEN` from the deployment secret store (never commit `.env`). Keep a copy of `POS_BACKUP_PASSWORD` off the server; without it no backup can be restored.
+- Configure real SMTP (`MAIL_MAILER=smtp` …): staff accounts and password resets are delivered by email.
 - Disable PHP exception trace arguments in production (`zend.exception_ignore_args=On`).
 
 ## 2. Repeatable Deployment Steps
@@ -18,11 +19,18 @@ php artisan view:cache
 php artisan queue:restart
 ```
 
-## 3. Scheduler & Queue Worker
-- Run `php artisan schedule:run` every minute via cron / Windows Task Scheduler for daily `pos:backup` (`02:00`) and 30-day `pos:backup-prune`.
+## 3. First Install
+1. Create the database and app account, set the environment as in section 1, then run the deployment steps in section 2.
+2. `php artisan db:seed --force` seeds roles and permissions only (the demo user is created only in `local`/`testing`).
+3. `php artisan pos:create-admin owner@example.com --name="Shop Owner"`: type the password at the hidden prompt (at least 12 characters with letters and numbers). Use `--send-reset-link` instead to email a 15-minute reset link (SMTP must work). `--existing` grants the role to an account that already exists.
+4. Sign in, turn on two-factor authentication, then complete `/setup` (business, locations, registers, tenders) and add staff.
+5. Run `php artisan pos:backup-daily` once and check the archive appears in `POS_BACKUP_PATH`, then `php artisan pos:restore <archive> --verify-only`.
+
+## 4. Scheduler & Queue Worker
+- Run `php artisan schedule:run` every minute via cron / Windows Task Scheduler for the encrypted daily backup (`pos:backup-daily` at `02:00`, 30 daily archives kept).
 - Run `php artisan queue:work --tries=3 --timeout=120` under Supervisor / systemd / Windows service for background report exports (`NFR-03`).
 
-## 4. Availability Monitoring (`NFR-06`, `NFR-18`)
+## 5. Availability Monitoring (`NFR-06`, `NFR-18`)
 - Generate a long random token (`php -r "echo bin2hex(random_bytes(32));"`), set it as `POS_HEALTH_TOKEN`, and give it only to the monitoring service. With no token the endpoint returns `404`.
 - Configure the monitor to call `GET https://<host>/health` every 60 seconds with the header `Authorization: Bearer <token>`. It is throttled to 60 requests a minute and creates no session.
 - `200` with `"status":"ok"`: all checks passed. `200` with `"status":"degraded"`: the POS is serving sales but an administrator must act (see the `warn` check). `503` with `"status":"fail"`: the database, cache or private storage is not working, so count the minute as unavailable. Any other response or a timeout also counts as unavailable.
@@ -31,11 +39,11 @@ php artisan queue:restart
 - Failed checks are logged as `Health check failed.` with the check name and exception type (no exception text).
 - `/up` stays as Laravel's unauthenticated liveness probe for the load balancer; it does not check the database.
 
-## 5. Staging Acceptance Environment
+## 6. Staging Acceptance Environment
 - Provision a separate staging database and `APP_ENV=staging` with representative data.
 - Verify `/health` returns `200` with `"status":"ok"` using the staging token, and run `php artisan test` on the staging release tag before promoting to production.
 
-## 6. Rollback & Forward-Recovery Procedure
+## 7. Rollback & Forward-Recovery Procedure
 1. **Before deploying:** Run `php artisan pos:backup /secure/path/pre-deploy.zip`.
 2. **If application code fails without destructive migration:** Check out the previous release tag, run `composer install --no-dev`, `npm run build`, `php artisan config:cache`, `route:cache`, `view:cache`, and `queue:restart`.
 3. **If a migration must be reverted:** Restore the pre-deploy backup into a clean schema via `php artisan pos:restore /secure/path/pre-deploy.zip --verify-only` followed by `pos:restore`, or apply a tested forward-fix migration.

@@ -33,10 +33,16 @@ All portable exports require `protected_data.export` and record an audit event (
 
 ## Backup and recovery (`FR-DAT-06`, `AT-20`)
 
-Run `php artisan pos:backup /secure/path/backup.zip` to capture a consistent MariaDB dump (`--single-transaction --routines --triggers`) and private attachment files (`storage/app/private`) with a SHA-256 `manifest.json`. The archive contains sensitive business data and should be stored with restricted access and encrypted storage. On Windows with XAMPP, the tools in `C:\xampp\mysql\bin` are detected automatically.
+Run `php artisan pos:backup /secure/path/backup.zip` to capture a consistent database dump (`--single-transaction --routines --triggers --no-tablespaces`) and private attachment files (`storage/app/private`) with a SHA-256 `manifest.json`. The tools are found automatically: XAMPP's `C:\xampp\mysql\bin` on Windows, otherwise `mariadb-dump`/`mariadb` or `mysqldump`/`mysql` on `PATH` (MySQL 8.4 servers have only the latter).
+
+**Encryption (`NFR-08`):** every entry in the archive is AES-256 encrypted with `POS_BACKUP_PASSWORD`. Outside `local`/`testing` the command refuses to write an archive when that setting is empty, and a scheduled run then records a failed job (administrator notification, `/health` degraded). Store the password in the deployment secret store **and** somewhere off the server, such as the owner's password manager: an archive cannot be restored without it. The archives can also be opened with 7-Zip using the same password. Restores read `POS_BACKUP_PASSWORD`, or ask for it at a hidden prompt when run interactively.
+
+**Schedule:** `pos:backup-daily` runs at 02:00 (`routes/console.php`), writes `pos-YYYY-MM-DD-HHMMSS.zip` to `POS_BACKUP_PATH` and keeps 30 daily archives.
 
 Before restoring, run `php artisan pos:restore /secure/path/backup.zip --verify-only`. For a recovery drill, configure an **empty** MariaDB schema and an empty private file directory, then run `php artisan pos:restore /secure/path/backup.zip --files-path=/isolated/private`. Omit `--files-path` only when restoring the actual deployment's `storage/app/private`. The command rejects a nonempty target, verifies every checksum, records the verification result in `data_recovery_verifications` (visible in `/data` and `/reports/import-jobs`), and requires environment secrets/configuration to be restored from the deployment's separate secret store.
 
 The restore command has no automatic rollback if the database client fails partway through. In that event, discard the disposable target schema and retry with a clean one. Never point a recovery drill at the live schema.
+
+On 20 December 2026, an AES-256 encrypted backup of the test database was restored with `pos:restore` into an empty schema: 138 of 138 tables restored and a verification row recorded. The schema and archive were then removed.
 
 On 13 December 2026, a test database backup was restored to an isolated empty MariaDB schema. The source and target each contained 135 tables and zero users and invoices. Three private files were restored with matching SHA-256 hashes. The test schema, restored files and temporary archive were removed after verification. A drill with representative business transactions and a deployment secret store remains necessary for full AT-20 acceptance.

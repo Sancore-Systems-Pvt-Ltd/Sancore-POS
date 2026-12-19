@@ -8,7 +8,9 @@ use App\Domain\Identity\Enums\RoleCode;
 use App\Domain\Identity\Services\AuthorizationService;
 use App\Domain\Inventory\Services\MovementStockAvailability;
 use App\Models\User;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
 
@@ -50,6 +52,16 @@ class AppServiceProvider extends ServiceProvider
             'post-setup-sale',
             fn (User $user): bool => $authorization->allows($user, PermissionCode::SetupSalesView),
         );
+
+        // NFR-09: HTTPS links and Secure session cookies whenever HTTPS is enforced (see EnforceHttps).
+        $proxies = trim((string) config('pos.trusted_proxies'));
+        if ($proxies !== '') {
+            TrustProxies::at($proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
+        }
+        if (config('pos.force_https')) {
+            URL::forceScheme('https');
+            config(['session.secure' => true]);
+        }
 
         if (! $this->app->environment('testing')) {
             return;
