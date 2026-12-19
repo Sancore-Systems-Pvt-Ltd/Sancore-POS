@@ -455,6 +455,7 @@ Route::prefix('pos')->name('pos.')
     ->group(function () {
         Route::get('/', [PosController::class, 'index'])->middleware('permission:pos.view')->name('index');
         Route::get('/items', [PosController::class, 'items'])->middleware('permission:pos.view')->name('items');
+        Route::get('/items/lookup', [PosController::class, 'lookup'])->middleware('permission:pos.view')->name('items.lookup');
         Route::get('/carts', [PosController::class, 'carts'])->middleware('permission:pos.cart.manage')->name('carts.index');
         Route::post('/carts', [PosController::class, 'hold'])->middleware('permission:pos.cart.manage')->name('carts.hold');
         Route::get('/carts/{cart}', [PosController::class, 'recall'])->middleware('permission:pos.cart.manage')->whereNumber('cart')->name('carts.recall');
@@ -478,6 +479,7 @@ Route::prefix('sales')->name('sales.')
         Route::post('/orders/{order}/confirm', [SalesController::class, 'confirm'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.confirm');
         Route::post('/orders/{order}/invoice', [SalesController::class, 'invoice'])->middleware('permission:sales.invoices.post')->whereNumber('order')->name('orders.invoice');
         Route::post('/dispatches', [SalesController::class, 'dispatch'])->middleware('permission:sales.dispatch.post')->name('dispatches.store');
+        Route::post('/invoices/{invoice}/void', [SalesController::class, 'voidInvoice'])->middleware('permission:sales.invoices.void')->whereNumber('invoice')->name('invoices.void');
         Route::post('/orders/{order}/cancel', [SalesController::class, 'cancel'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.cancel');
         Route::get('/orders/create', [SalesController::class, 'create'])->middleware('permission:sales.orders.manage')->name('orders.create');
         Route::get('/orders/{order}', [SalesController::class, 'show'])->middleware('permission:sales.view')->whereNumber('order')->name('orders.show');
@@ -575,6 +577,10 @@ Route::middleware(['auth', 'identity.active', 'identity.session'])->group(functi
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::get('/notifications/failed-jobs/{uuid}', [NotificationController::class, 'failedJob'])->middleware('permission:administration.jobs.view')
         ->whereUuid('uuid')->name('notifications.failed-jobs.show');
+    Route::get('/notifications/posting-conflicts/{conflict}', [NotificationController::class, 'postingConflict'])
+        ->middleware('permission:administration.jobs.view')->whereNumber('conflict')->name('notifications.posting-conflicts.show');
+    Route::post('/notifications/posting-conflicts/{conflict}/resolve', [NotificationController::class, 'resolvePostingConflict'])
+        ->middleware('permission:administration.jobs.view')->whereNumber('conflict')->name('notifications.posting-conflicts.resolve');
 
     Route::get('/customers', [CustomerHistoryController::class, 'index'])->middleware('permission:parties.view')->name('customers.index');
     Route::get('/customers/{customer}', [CustomerHistoryController::class, 'show'])->middleware('permission:parties.view')

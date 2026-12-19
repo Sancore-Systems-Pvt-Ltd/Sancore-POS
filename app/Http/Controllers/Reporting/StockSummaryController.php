@@ -23,8 +23,6 @@ final class StockSummaryController extends Controller
             $authorization,
             isset($filters['location_id']) ? (int) $filters['location_id'] : null,
         );
-        $variants = DB::table('item_variants')->when(isset($filters['item_variant_id']),
-            fn ($query) => $query->where('id', $filters['item_variant_id']))->pluck('id');
         $incomingByKey = DB::table('purchase_order_lines as line')
             ->join('purchase_orders as order', 'order.id', '=', 'line.purchase_order_id')
             ->whereIn('order.destination_location_id', $locations)
@@ -36,27 +34,33 @@ final class StockSummaryController extends Controller
                 0,
                 ExactMath::parseQuantity((string) $line->ordered_quantity) - ExactMath::parseQuantity((string) $line->received_quantity),
             )));
+        $variantFilter = isset($filters['item_variant_id']) ? [(int) $filters['item_variant_id']] : null;
+        $balances = $ledger->balances(array_map('intval', $locations), $variantFilter);
+        $keys = array_unique([...array_keys($balances), ...array_map('strval', $incomingByKey->keys()->all())]);
+        $locationOrder = array_flip(array_map('intval', $locations));
+        usort($keys, function (string $left, string $right) use ($locationOrder): int {
+            [$leftLocation, $leftVariant] = array_map('intval', explode(':', $left));
+            [$rightLocation, $rightVariant] = array_map('intval', explode(':', $right));
+
+            return [$locationOrder[$leftLocation] ?? PHP_INT_MAX, $leftVariant] <=> [$locationOrder[$rightLocation] ?? PHP_INT_MAX, $rightVariant];
+        });
         $rows = [];
-        foreach ($locations as $location) {
-            foreach ($variants as $variant) {
-                $sellable = $ledger->balance((int) $location, (int) $variant, 'sellable');
-                $quarantined = $ledger->balance((int) $location, (int) $variant, 'quarantined');
-                $damaged = $ledger->balance((int) $location, (int) $variant, 'damaged');
-                $reserved = $ledger->reserved((int) $location, (int) $variant);
-                $incoming = (int) ($incomingByKey[$location.':'.$variant] ?? 0);
-                if ($sellable !== 0 || $quarantined !== 0 || $damaged !== 0 || $reserved !== 0 || $incoming !== 0) {
-                    $rows[] = [
-                        'location_id' => (int) $location,
-                        'item_variant_id' => (int) $variant,
-                        'sellable_scaled' => $sellable,
-                        'quarantined_scaled' => $quarantined,
-                        'damaged_scaled' => $damaged,
-                        'reserved_scaled' => $reserved,
-                        'available_scaled' => max(0, $sellable - $reserved),
-                        'incoming_scaled' => $incoming,
-                        'document_url' => route('inventory.items.show', $variant),
-                    ];
-                }
+        foreach ($keys as $key) {
+            [$location, $variant] = array_map('intval', explode(':', $key));
+            $balance = $balances[$key] ?? ['sellable' => 0, 'quarantined' => 0, 'damaged' => 0, 'reserved' => 0];
+            $incoming = (int) ($incomingByKey[$key] ?? 0);
+            if ($balance['sellable'] !== 0 || $balance['quarantined'] !== 0 || $balance['damaged'] !== 0 || $balance['reserved'] !== 0 || $incoming !== 0) {
+                $rows[] = [
+                    'location_id' => $location,
+                    'item_variant_id' => $variant,
+                    'sellable_scaled' => $balance['sellable'],
+                    'quarantined_scaled' => $balance['quarantined'],
+                    'damaged_scaled' => $balance['damaged'],
+                    'reserved_scaled' => $balance['reserved'],
+                    'available_scaled' => max(0, $balance['sellable'] - $balance['reserved']),
+                    'incoming_scaled' => $incoming,
+                    'document_url' => route('inventory.items.show', $variant),
+                ];
             }
         }
 

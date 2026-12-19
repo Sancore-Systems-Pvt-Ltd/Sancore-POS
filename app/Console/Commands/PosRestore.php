@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Support\DatabaseClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -23,7 +24,22 @@ final class PosRestore extends Command
             return self::FAILURE;
         }
         try {
-            $manifest = json_decode((string) $zip->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+            // Encrypted archives (NFR-08) need the password they were written with.
+            if (($zip->statName('manifest.json')['encryption_method'] ?? 0) !== ZipArchive::EM_NONE) {
+                $password = (string) config('pos.backup_password');
+                if ($password === '' && $this->input->isInteractive()) {
+                    $password = (string) $this->secret('Backup password (hidden)');
+                }
+                if ($password === '') {
+                    throw new \RuntimeException('This backup is encrypted. Set POS_BACKUP_PASSWORD to the password it was created with.');
+                }
+                $zip->setPassword($password);
+            }
+            $manifestJson = $zip->getFromName('manifest.json');
+            if ($manifestJson === false) {
+                throw new \RuntimeException('Cannot read the backup: wrong password or damaged archive.');
+            }
+            $manifest = json_decode($manifestJson, true, flags: JSON_THROW_ON_ERROR);
             $sql = $zip->getFromName('database.sql');
             if ($manifest['format'] !== 1 || $sql === false || hash('sha256', $sql) !== $manifest['database_sha256']) {
                 throw new \RuntimeException('Database backup checksum mismatch.');
@@ -51,9 +67,9 @@ final class PosRestore extends Command
             if (is_dir($privatePath) && count(scandir($privatePath)) > 2) {
                 throw new \RuntimeException('Restore requires an empty private file directory.');
             }
-            $binary = dirname(PHP_BINARY).DIRECTORY_SEPARATOR.'..'.DIRECTORY_SEPARATOR.'mysql'.DIRECTORY_SEPARATOR.'bin'.DIRECTORY_SEPARATOR.'mysql.exe';
+            $binary = DatabaseClient::find('mysql') ?? throw new \RuntimeException('No database client found (mariadb or mysql).');
             $restore = new Process([
-                is_file($binary) ? $binary : 'mariadb', '--host='.$config['host'], '--port='.(string) $config['port'],
+                $binary, '--host='.$config['host'], '--port='.(string) $config['port'],
                 '--user='.$config['username'], $config['database'],
             ]);
             $restore->setEnv(['MYSQL_PWD' => (string) ($config['password'] ?? '')]);

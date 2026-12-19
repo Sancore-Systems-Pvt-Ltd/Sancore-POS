@@ -59,16 +59,27 @@ final class AnalysisReportController extends Controller
                     'document.id as document_id', 'document.number as document_number',
                     'document.destination_location_id as location_id', 'document.supplier_id as party_id',
                     'document.posted_by as operator_id']);
-        $result = $rows->map(function ($row) use ($type, $filters): array {
+        // Return credits for every line in grouped queries rather than one query per line (NFR-03).
+        $returnedByLine = [];
+        if ($type === 'sales') {
+            foreach ($rows->pluck('id')->chunk(1000) as $chunk) {
+                DB::table('customer_return_lines as returned')
+                    ->join('customer_returns as request', 'request.id', '=', 'returned.customer_return_id')
+                    ->whereIn('returned.sales_invoice_line_id', $chunk->all())
+                    ->whereDate('returned.received_at', '<=', $filters['to'])
+                    ->where('request.status', 'closed')->groupBy('returned.sales_invoice_line_id')
+                    ->selectRaw('returned.sales_invoice_line_id as line_id, SUM(returned.credited_minor) as total')->get()
+                    ->each(function ($sum) use (&$returnedByLine): void {
+                        $returnedByLine[(int) $sum->line_id] = (int) $sum->total;
+                    });
+            }
+        }
+        $result = $rows->map(function ($row) use ($type, $returnedByLine): array {
             $quantity = $type === 'sales' ? ExactMath::parseQuantity((string) $row->quantity)
                 : ExactMath::parseQuantity((string) $row->sellable_quantity)
                     + ExactMath::parseQuantity((string) $row->quarantined_quantity)
                     + ExactMath::parseQuantity((string) $row->damaged_quantity);
-            $returned = $type === 'sales' ? (int) DB::table('customer_return_lines as returned')
-                ->join('customer_returns as request', 'request.id', '=', 'returned.customer_return_id')
-                ->where('returned.sales_invoice_line_id', $row->id)
-                ->whereDate('returned.received_at', '<=', $filters['to'])
-                ->where('request.status', 'closed')->sum('returned.credited_minor') : 0;
+            $returned = $returnedByLine[(int) $row->id] ?? 0;
             $salesExTax = $type === 'sales' ? (int) $row->total_minor - (int) $row->tax_minor : 0;
             $creditExTax = $type === 'sales' && (int) $row->total_minor > 0
                 ? ExactMath::multiplyDivideHalfUp($returned, $salesExTax, (int) $row->total_minor) : 0;

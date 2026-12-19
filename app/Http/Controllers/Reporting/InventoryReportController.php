@@ -24,12 +24,14 @@ final class InventoryReportController extends Controller
             $authorization,
             isset($data['location_id']) ? (int) $data['location_id'] : null,
         );
+        // Build the drill-down URL once; route() per row cost over half a second at 25,000 items (NFR-03).
+        $documentUrl = route('valuation.items.show', ['variant' => '__VARIANT__', 'as_of' => $data['as_of']]);
         $rows = $valuation->byLocationAndItem(
             $locations,
             $data['as_of'],
             isset($data['item_variant_id']) ? (int) $data['item_variant_id'] : null,
         )->map(fn ($row): array => (array) $row + [
-            'document_url' => route('valuation.items.show', ['variant' => $row->item_variant_id, 'as_of' => $data['as_of']]),
+            'document_url' => str_replace('__VARIANT__', (string) $row->item_variant_id, $documentUrl),
         ]);
 
         return response()->json([

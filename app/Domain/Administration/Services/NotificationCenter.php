@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
- * FR-ADM-06: actionable notifications for low stock, overdue balances, pending approvals and failed jobs.
+ * FR-ADM-06: actionable notifications for low stock, overdue balances, pending approvals, failed jobs and unresolved
+ * posting conflicts (NFR-18).
  *
  * Notifications are derived from the same ledgers the screens use, so they clear themselves as soon as the
  * underlying condition is resolved (stock received, invoice paid, approval decided, job retried). Each one
@@ -34,6 +35,7 @@ final class NotificationCenter
             ->concat($this->overdueInvoices($user))
             ->concat($this->overdueBills($user))
             ->concat($this->failedJobs($user))
+            ->concat($this->postingConflicts($user))
             ->concat($this->exports($user))
             ->values();
     }
@@ -183,6 +185,24 @@ final class NotificationCenter
                     'url' => route('notifications.failed-jobs.show', $job->uuid), 'at' => (string) $job->failed_at,
                 ];
             });
+    }
+
+    /** NFR-18: rejected postings that clashed with other activity, until an administrator records the resolution. */
+    private function postingConflicts(User $user): Collection
+    {
+        if (! $this->authorization->allows($user, 'administration.jobs.view')) {
+            return collect();
+        }
+
+        return DB::table('posting_conflicts as conflict')->leftJoin('users as actor', 'actor.id', '=', 'conflict.actor_id')
+            ->whereNull('conflict.resolved_at')->latest('conflict.occurred_at')->limit(self::LIMIT)
+            ->get(['conflict.*', 'actor.name as actor_name'])
+            ->map(fn ($conflict): array => [
+                'kind' => 'posting_conflict', 'severity' => 'danger',
+                'title' => 'Posting rejected: '.str_replace('_', ' ', (string) $conflict->rule_code),
+                'detail' => ($conflict->actor_name ?? 'Unknown user').' · '.$conflict->method.' '.$conflict->path.' · '.$conflict->message,
+                'url' => route('notifications.posting-conflicts.show', $conflict->id), 'at' => (string) $conflict->occurred_at,
+            ]);
     }
 
     private function exports(User $user): Collection

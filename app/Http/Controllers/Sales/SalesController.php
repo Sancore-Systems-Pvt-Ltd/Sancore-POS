@@ -73,7 +73,7 @@ final class SalesController extends Controller
         return view('sales.orders.form', $this->formData($request, $record));
     }
 
-    public function show(Request $request, int $order, InventoryLedger $inventory, CustomerFunds $funds): View
+    public function show(Request $request, int $order, InventoryLedger $inventory, CustomerFunds $funds, SalesService $sales): View
     {
         $record = $this->order($request->user(), $order, PermissionCode::SalesView);
         $record->customer = DB::table('customers as customer')->join('parties as party', 'party.id', '=', 'customer.party_id')
@@ -96,10 +96,11 @@ final class SalesController extends Controller
 
                 return $line;
             });
-        $invoices = DB::table('sales_invoices')->where('sales_order_id', $order)->orderBy('id')->get()->map(function ($invoice) use ($funds) {
+        $invoices = DB::table('sales_invoices')->where('sales_order_id', $order)->orderBy('id')->get()->map(function ($invoice) use ($funds, $sales) {
             $invoice->outstanding_minor = $funds->invoiceOutstanding($invoice);
             $invoice->payment_status = $funds->paymentStatus($invoice);
             $invoice->lines = DB::table('sales_invoice_lines')->where('sales_invoice_id', $invoice->id)->get()->keyBy('sales_order_line_id');
+            $invoice->void_blocker = $sales->voidBlocker($invoice);
 
             return $invoice;
         });
@@ -116,10 +117,11 @@ final class SalesController extends Controller
                 ->orWhere(fn ($inner) => $inner->where('event.subject_type', 'sales_fulfillment')->whereIn('event.subject_id', $fulfillments->pluck('id')))
                 ->orWhere(fn ($inner) => $inner->where('event.subject_type', 'sales_invoice')->whereIn('event.subject_id', $invoices->pluck('id'))))
             ->orderBy('event.id')->get(['event.*', 'actor.name as actor_name']);
-        $invoicedTotal = (int) $invoices->sum('total_minor');
-        $outstandingTotal = (int) $invoices->sum('outstanding_minor');
-        $paymentStatus = $invoices->isEmpty() ? 'not_invoiced' : ($outstandingTotal === 0 ? 'paid'
-            : ($invoices->contains('payment_status', 'overdue') ? 'overdue' : ($outstandingTotal < $invoicedTotal ? 'partially_paid' : 'unpaid')));
+        $live = $invoices->where('status', 'posted');
+        $invoicedTotal = (int) $live->sum('total_minor');
+        $outstandingTotal = (int) $live->sum('outstanding_minor');
+        $paymentStatus = $live->isEmpty() ? 'not_invoiced' : ($outstandingTotal === 0 ? 'paid'
+            : ($live->contains('payment_status', 'overdue') ? 'overdue' : ($outstandingTotal < $invoicedTotal ? 'partially_paid' : 'unpaid')));
         $invoiceStatus = $lines->every(fn ($line) => $line->invoiceable === 0) ? 'invoiced'
             : ($lines->contains(fn ($line) => ExactMath::parseQuantity((string) $line->invoiced_quantity) > 0) ? 'partially_invoiced' : 'not_invoiced');
 
@@ -278,6 +280,18 @@ final class SalesController extends Controller
         $data = $request->validate(['reason' => ['required', 'string', 'max:1000']]);
 
         return $this->operate($request, fn () => $sales->cancelOutstanding($request->user(), $order, $data['reason']), 'Outstanding order quantity cancelled.');
+    }
+
+    /** FR-RET-10: void a posted invoice that nothing depends on yet. */
+    public function voidInvoice(Request $request, int $invoice, SalesService $sales): JsonResponse|RedirectResponse
+    {
+        $record = DB::table('sales_invoices')->where('id', $invoice)->first(['id', 'location_id', 'sales_order_id']);
+        abort_if($record === null, 404);
+        $this->assertLocation($request->user(), PermissionCode::SalesInvoicesVoid, (int) $record->location_id);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:1000']]);
+        $back = $record->sales_order_id === null ? route('sales.invoices.show', $invoice) : route('sales.orders.show', $record->sales_order_id);
+
+        return $this->operate($request, fn () => $sales->voidInvoice($request->user(), $invoice, $data['reason']), 'Invoice voided.', null, $back);
     }
 
     private function orderData(Request $request): array

@@ -24,10 +24,13 @@ final class DashboardController extends Controller
             )->map(fn ($id): int => (int) $id)->values()->all();
             $reorderItems = DB::table('item_variants')->where('active', true)->whereNotNull('reorder_level')
                 ->get(['id', 'reorder_level']);
+            // One grouped balance read for every item (NFR-03); an item with no stock rows has nothing available.
+            $balances = $inventory->balances($locations);
             foreach ($locations as $location) {
                 foreach ($reorderItems as $item) {
-                    if ($inventory->available((int) $location, (int) $item->id)
-                        <= ExactMath::parseQuantity((string) $item->reorder_level)) {
+                    $balance = $balances[$location.':'.$item->id] ?? null;
+                    $available = $balance === null ? 0 : max(0, $balance['sellable'] - $balance['reserved']);
+                    if ($available <= ExactMath::parseQuantity((string) $item->reorder_level)) {
                         $stockExceptions++;
                     }
                 }

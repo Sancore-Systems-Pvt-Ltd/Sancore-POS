@@ -59,7 +59,7 @@ final class InventoryValuation
         $restored = $this->restoredQuantities($asOf);
         $laterDifferences = $this->costDifferencesAfter($asOf);
 
-        return $layers->map(function (object $layer) use ($consumed, $adjusted, $restored, $laterDifferences, $asOf): object {
+        $layers = $layers->map(function (object $layer) use ($consumed, $adjusted, $restored, $laterDifferences, $asOf): object {
             $key = $layer->layer_type.':'.$layer->id;
             $received = ExactMath::parseQuantity((string) $layer->received_quantity);
             $reversed = $layer->layer_type === 'receipt' && $layer->reversed_at !== null
@@ -75,7 +75,12 @@ final class InventoryValuation
             $layer->value_minor = ExactMath::multiplyDivideHalfUp($layer->quantity, $layer->unit_cost_as_of, ExactMath::QUANTITY_SCALE);
 
             return $layer;
-        })->sortBy([['effective_date', 'asc'], ['id', 'asc']])->values();
+        })->all();
+        // A plain comparison sort: Collection::sortBy with several keys is several times slower on 25,000 layers (NFR-03).
+        usort($layers, fn (object $left, object $right): int => [(string) $left->effective_date, (int) $left->id]
+            <=> [(string) $right->effective_date, (int) $right->id]);
+
+        return collect($layers);
     }
 
     /**
@@ -84,23 +89,31 @@ final class InventoryValuation
      * @param  list<int>  $locationIds
      * @return Collection<int, object>
      */
-    public function byLocationAndItem(array $locationIds, string $asOf): Collection
+    public function byLocationAndItem(array $locationIds, string $asOf, ?int $variantId = null): Collection
     {
-        return $this->layers($locationIds, $asOf)
-            ->groupBy(fn (object $layer): string => $layer->location_id.':'.$layer->item_variant_id)
-            ->map(function (Collection $group): object {
-                $first = $group->first();
+        // One pass over the layers with plain arrays; grouping and sorting 25,000 layers through Collection helpers
+        // took several seconds (NFR-03).
+        $groups = [];
+        foreach ($this->layers($locationIds, $asOf, $variantId) as $layer) {
+            $key = $layer->location_id.':'.$layer->item_variant_id;
+            $groups[$key] ??= (object) [
+                'location_id' => (int) $layer->location_id, 'location_name' => $layer->location_name,
+                'item_variant_id' => (int) $layer->item_variant_id, 'sku' => $layer->sku, 'item_name' => $layer->item_name,
+                'quantity' => 0, 'value_minor' => 0, 'open_layers' => 0, 'provisional' => false,
+            ];
+            $group = $groups[$key];
+            $group->quantity += $layer->quantity;
+            $group->value_minor += $layer->value_minor;
+            if ($layer->quantity > 0) {
+                $group->open_layers++;
+                $group->provisional = $group->provisional || ($layer->layer_type === 'receipt' && (bool) $layer->provisional);
+            }
+        }
+        $groups = array_values($groups);
+        usort($groups, fn (object $left, object $right): int => [(string) $left->location_name, (string) $left->sku]
+            <=> [(string) $right->location_name, (string) $right->sku]);
 
-                return (object) [
-                    'location_id' => (int) $first->location_id, 'location_name' => $first->location_name,
-                    'item_variant_id' => (int) $first->item_variant_id, 'sku' => $first->sku, 'item_name' => $first->item_name,
-                    'quantity' => $group->sum('quantity'), 'value_minor' => $group->sum('value_minor'),
-                    'open_layers' => $group->filter(fn (object $layer): bool => $layer->quantity > 0)->count(),
-                    'provisional' => $group->contains(fn (object $layer): bool => $layer->layer_type === 'receipt'
-                        && $layer->quantity > 0 && (bool) $layer->provisional),
-                ];
-            })
-            ->sortBy([['location_name', 'asc'], ['sku', 'asc']])->values();
+        return collect($groups);
     }
 
     public function value(array $locationIds, string $asOf): int

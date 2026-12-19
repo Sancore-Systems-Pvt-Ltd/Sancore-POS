@@ -8,7 +8,7 @@
         'provisional', 'quarantined', 'review_required', 'low_stock', 'packed', 'partial' => 'warning',
         'cancelled', 'reversed', 'failed', 'overdue', 'unpaid', 'damaged', 'rejected', 'shortage', 'out_of_stock',
         'closed_period', 'abandoned', 'written_off' => 'danger',
-        'closed', 'converted', 'consumed', 'released', 'reversal', 'excess' => 'info',
+        'closed', 'converted', 'consumed', 'released', 'reversal', 'excess', 'voided' => 'info',
         default => 'neutral',
     };
     $icon = ['success' => '✓', 'warning' => '!', 'danger' => '✕', 'info' => 'i', 'neutral' => '•'][$tone];
