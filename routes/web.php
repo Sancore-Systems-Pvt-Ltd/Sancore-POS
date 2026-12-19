@@ -479,6 +479,7 @@ Route::prefix('sales')->name('sales.')
         Route::post('/orders/{order}/confirm', [SalesController::class, 'confirm'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.confirm');
         Route::post('/orders/{order}/invoice', [SalesController::class, 'invoice'])->middleware('permission:sales.invoices.post')->whereNumber('order')->name('orders.invoice');
         Route::post('/dispatches', [SalesController::class, 'dispatch'])->middleware('permission:sales.dispatch.post')->name('dispatches.store');
+        Route::post('/invoices/{invoice}/void', [SalesController::class, 'voidInvoice'])->middleware('permission:sales.invoices.void')->whereNumber('invoice')->name('invoices.void');
         Route::post('/orders/{order}/cancel', [SalesController::class, 'cancel'])->middleware('permission:sales.orders.manage')->whereNumber('order')->name('orders.cancel');
         Route::get('/orders/create', [SalesController::class, 'create'])->middleware('permission:sales.orders.manage')->name('orders.create');
         Route::get('/orders/{order}', [SalesController::class, 'show'])->middleware('permission:sales.view')->whereNumber('order')->name('orders.show');

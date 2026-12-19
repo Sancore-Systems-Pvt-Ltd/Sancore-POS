@@ -54,6 +54,9 @@ final class CustomerFunds
     /** Paid, partially paid, unpaid or overdue — independent of fulfilment status (FR-SAL-08). */
     public function paymentStatus(object $invoice, ?string $today = null): string
     {
+        if (($invoice->status ?? 'posted') === 'voided') {
+            return 'voided';
+        }
         $outstanding = $this->invoiceOutstanding($invoice);
         if ($outstanding === 0) {
             return 'paid';

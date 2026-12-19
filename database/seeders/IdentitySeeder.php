@@ -125,6 +125,7 @@ class IdentitySeeder extends Seeder
             PermissionCode::SalesView->value,
             PermissionCode::SalesOrdersManage->value,
             PermissionCode::SalesInvoicesPost->value,
+            PermissionCode::SalesInvoicesVoid->value,
             PermissionCode::SalesDispatchPost->value,
             PermissionCode::PaymentsView->value,
             PermissionCode::CustomerPaymentsCreate->value,

@@ -72,7 +72,7 @@ Code: `app/Domain/Returns/Actions/CustomerReturnService.php`, `app/Http/Controll
 | FR-RET-07 | Refund status; only confirmed refunds move cash | Met | `test_at13_receives_good_and_damaged_…` |
 | FR-RET-08 | Exchange linked to the replacement sale | Met | `test_at13_original_serial_walk_in_credit_lookup_and_exchange_at_different_price` |
 | FR-RET-09 | Approved financial-only credit with no stock movement | Met | `test_at13_uses_dispatched_quantity_…` |
-| FR-RET-10 | Void restrictions after fulfilment or payment | Partial | Existing reversal paths are covered; no dedicated void screen |
+| FR-RET-10 | Void restrictions after fulfilment or payment | Met | `SalesInvoiceVoidTest` (void of an undispatched, unpaid invoice reopens the order quantity; refused after dispatch, payment, credit, return or period close, naming the next step; no dispatch against a voided or fully credited invoice) |
 
 ## Cash sessions (#12, AT-14)
 
@@ -141,5 +141,5 @@ The test departs from the RS wording in two places:
 
 - **FR-VAL-04:** there is no workflow to reopen or correct a closed period, so nothing recalculates layers or flags reports after one.
 - **FR-VAL-05:** provisional costs are flagged on the valuation and provisional-review screens only, not on margin or other reports. Those reports belong to the reporting issue (AT-17).
-- **FR-PAY-08 and FR-RET-10:** statements and void handling are covered only by the existing screens.
+- **FR-PAY-08:** statements are covered only by the existing screens.
 - **Reconciliation rounding:** a sellable return made after a provisional cost was finalised goes back into the layer at the final cost, but its cost is recorded at the original allocation cost. In that case the reconciliation screen shows the difference instead of hiding it.

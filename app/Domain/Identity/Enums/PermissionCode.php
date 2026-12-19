@@ -113,6 +113,7 @@ enum PermissionCode: string
     case SalesView = 'sales.view';
     case SalesOrdersManage = 'sales.orders.manage';
     case SalesInvoicesPost = 'sales.invoices.post';
+    case SalesInvoicesVoid = 'sales.invoices.void';
     case SalesDispatchPost = 'sales.dispatch.post';
 
     case PaymentsView = 'payments.view';

@@ -12,7 +12,7 @@
 @section('content')
 @php
     $currency = $invoice->currency;
-    $status = $outstanding_minor <= 0 ? 'paid' : ($invoice->due_date && $invoice->due_date < now()->toDateString() ? 'overdue' : ($paid_minor > 0 ? 'partially_paid' : 'unpaid'));
+    $status = $invoice->status === 'voided' ? 'voided' : ($outstanding_minor <= 0 ? 'paid' : ($invoice->due_date && $invoice->due_date < now()->toDateString() ? 'overdue' : ($paid_minor > 0 ? 'partially_paid' : 'unpaid')));
 @endphp
 <div class="app-page space-y-5">
     <div class="app-shell-chrome flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -34,10 +34,14 @@
             </div>
             <div class="text-right">
                 <h1 class="text-3xl font-black uppercase tracking-wide">Invoice</h1>
+                @if($invoice->status === 'voided')<p class="text-2xl font-black uppercase tracking-widest text-red-700">Void</p>@endif
                 <p class="font-mono text-lg font-semibold">{{ $invoice->number }}</p>
                 <span class="print:hidden"><x-status-badge :status="$status" /></span>
             </div>
         </header>
+        @if($invoice->status === 'voided')
+            <p class="border-b border-slate-200 py-3 text-sm text-red-800">This invoice was voided on {{ $invoice->voided_at }}. Reason: {{ $invoice->void_reason }}. It is not payable.</p>
+        @endif
 
         <section class="grid gap-6 border-b border-slate-200 py-5 text-sm sm:grid-cols-2" aria-label="Invoice details">
             <div>

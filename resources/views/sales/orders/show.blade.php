@@ -133,12 +133,12 @@
             <form method="POST" action="{{ route('sales.dispatches.store') }}" class="space-y-3 p-4" data-confirm="Post this dispatch? Stock leaves the location and cannot be edited afterwards.">
                 @csrf
                 <input type="hidden" name="sales_order_id" value="{{ $order->id }}">
-                @php $latestInvoice = $invoices->last(); @endphp
+                @php $latestInvoice = $invoices->where('status', 'posted')->last(); @endphp
                 <div class="app-form-grid">
                     <label class="app-label">Dispatch date<input type="date" name="dispatch_date" class="app-input" required value="{{ old('dispatch_date', now()->toDateString()) }}"></label>
                     <label class="app-label">Against invoice
                         <select name="sales_invoice_id" class="app-input"><option value="">No invoice yet (delivery note)</option>
-                            @foreach($invoices as $invoice)<option value="{{ $invoice->id }}" @selected($latestInvoice?->id === $invoice->id)>{{ $invoice->number }}</option>@endforeach
+                            @foreach($invoices->where('status', 'posted') as $invoice)<option value="{{ $invoice->id }}" @selected($latestInvoice?->id === $invoice->id)>{{ $invoice->number }}</option>@endforeach
                         </select>
                     </label>
                     <label class="app-label">Recipient<input name="recipient" maxlength="160" class="app-input" value="{{ old('recipient') }}"></label>
@@ -187,7 +187,28 @@
                 @forelse($invoices as $invoice)
                     <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--app-border)] p-2">
                         <span><a class="app-link font-semibold" href="{{ route('sales.invoices.show', $invoice->id) }}">{{ $invoice->number }}</a> · {{ $invoice->invoice_date }} · due {{ $invoice->due_date ?? '—' }}</span>
-                        <span class="flex items-center gap-2 tabular-nums">{{ Money::format($invoice->total_minor, $invoice->currency) }} · open {{ Money::format($invoice->outstanding_minor, null, false) }} <x-status-badge :status="$invoice->payment_status" /></span>
+                        <span class="flex items-center gap-2 tabular-nums">{{ Money::format($invoice->total_minor, $invoice->currency) }}@if($invoice->status === 'posted') · open {{ Money::format($invoice->outstanding_minor, null, false) }}@endif <x-status-badge :status="$invoice->payment_status" /></span>
+                        @if($invoice->status === 'voided')
+                            <p class="w-full text-xs text-[var(--app-muted)]">Voided {{ $invoice->voided_at }}: {{ $invoice->void_reason }}</p>
+                        @else
+                            @can('sales.invoices.void')
+                                @if($invoice->void_blocker === null)
+                                    <details class="w-full">
+                                        <summary class="cursor-pointer text-xs app-link">Void this invoice</summary>
+                                        <form method="POST" action="{{ route('sales.invoices.void', $invoice->id) }}" class="mt-2 flex flex-wrap items-end gap-2"
+                                              data-confirm="Void {{ $invoice->number }}? The amount is cleared from the customer account and the quantity returns to the order. This cannot be undone.">
+                                            @csrf
+                                            <label class="app-label grow">Reason
+                                                <input name="reason" required minlength="5" maxlength="1000" class="app-input" placeholder="For example: posted against the wrong customer">
+                                            </label>
+                                            <button class="app-button-danger">Void invoice</button>
+                                        </form>
+                                    </details>
+                                @else
+                                    <p class="w-full text-xs text-[var(--app-muted)]">Cannot be voided: {{ $invoice->void_blocker['message'] }}</p>
+                                @endif
+                            @endcan
+                        @endif
                     </li>
                 @empty<li class="app-empty">Not invoiced yet.</li>@endforelse
                 </ul>

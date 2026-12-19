@@ -3,6 +3,7 @@
 namespace App\Domain\Sales\Actions;
 
 use App\Domain\Costing\Services\FifoCosting;
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Inventory\Services\InventoryLedger;
 use App\Domain\Parties\Services\AccountLedger;
 use App\Domain\Pricing\Services\ExactMath;
@@ -23,6 +24,7 @@ final class SalesService
         private readonly AccountLedger $ledger,
         private readonly AllocateSalesNumber $numbers,
         private readonly OperationsAudit $audit,
+        private readonly PeriodGuard $periods,
     ) {}
 
     public function createOrder(User $actor, array $data): int
@@ -252,6 +254,9 @@ final class SalesService
                 : DB::table('sales_orders')->where('id', $data['sales_order_id'])->lockForUpdate()->first();
             $invoice = empty($data['sales_invoice_id']) ? null
                 : DB::table('sales_invoices')->where('id', $data['sales_invoice_id'])->lockForUpdate()->first();
+            if ($invoice !== null) {
+                $this->assertDispatchable($invoice);
+            }
             $locationId = (int) ($data['location_id'] ?? $order?->location_id ?? $invoice?->location_id);
             $fulfillmentId = DB::table('sales_fulfillments')->insertGetId([
                 'posting_key' => $data['posting_key'], 'number' => ($this->numbers)($locationId, 'DSP'),
@@ -270,6 +275,9 @@ final class SalesService
                 $quantity = ExactMath::parseQuantity((string) $submitted['quantity']);
                 if ($quantity < 1 || ($orderLine === null && $invoiceLine === null)) {
                     throw new BusinessRuleException('Each dispatch line must reference an order or invoice line.', 'invalid_dispatch_line');
+                }
+                if ($invoiceLine !== null && $invoice === null) {
+                    $this->assertDispatchable(DB::table('sales_invoices')->where('id', $invoiceLine->sales_invoice_id)->lockForUpdate()->first());
                 }
                 if ($invoiceLine !== null) {
                     $alreadyDispatched = DB::table('sales_fulfillment_lines')->where('sales_invoice_line_id', $invoiceLine->id)->pluck('quantity')
@@ -311,6 +319,98 @@ final class SalesService
 
             return $fulfillmentId;
         }, 3);
+    }
+
+    /**
+     * Why a posted invoice cannot be voided, or null when it can (FR-RET-10). A void is only for
+     * an invoice nothing depends on yet; otherwise the dependent effect is corrected first.
+     *
+     * @return array{code:string,message:string}|null
+     */
+    public function voidBlocker(object $invoice): ?array
+    {
+        if ($invoice->status !== 'posted') {
+            return ['code' => 'invoice_not_voidable', 'message' => 'Only a posted invoice can be voided.'];
+        }
+        $lineIds = DB::table('sales_invoice_lines')->where('sales_invoice_id', $invoice->id)->pluck('id');
+        $shippedOnInvoice = DB::table('sales_fulfillments')->where('sales_invoice_id', $invoice->id)->exists()
+            || DB::table('sales_fulfillment_lines')->whereIn('sales_invoice_line_id', $lineIds)->exists();
+        if ($shippedOnInvoice || $this->voidLeavesDispatchUninvoiced((int) $invoice->id)) {
+            return ['code' => 'invoice_void_dispatched',
+                'message' => 'Goods on this invoice were already dispatched, so it cannot be voided. Create a customer return for the goods instead.'];
+        }
+        if (DB::table('customer_returns')->where('sales_invoice_id', $invoice->id)->where('status', '!=', 'cancelled')->exists()
+            || DB::table('credit_notes')->where('sales_invoice_id', $invoice->id)->exists()) {
+            return ['code' => 'invoice_void_credited',
+                'message' => 'This invoice has a return or credit note. It is corrected by credit, not voided: credit the remaining amount instead.'];
+        }
+        $applied = $invoice->receivable_entry_id !== null && DB::table('customer_receivable_allocations')
+            ->where('debit_entry_id', $invoice->receivable_entry_id)->whereNull('reversed_at')->exists();
+        if ($applied || DB::table('sales_invoice_tenders')->where('sales_invoice_id', $invoice->id)->exists()) {
+            return ['code' => 'invoice_void_paid',
+                'message' => 'Money is applied to this invoice. Unapply or reverse the payments and credits on it first, then void it.'];
+        }
+
+        return null;
+    }
+
+    public function voidInvoice(User $actor, int $invoiceId, string $reason): void
+    {
+        if (trim($reason) === '') {
+            throw new BusinessRuleException('Give a reason for the void.', 'void_reason_required');
+        }
+        DB::transaction(function () use ($actor, $invoiceId, $reason): void {
+            $invoice = DB::table('sales_invoices')->where('id', $invoiceId)->lockForUpdate()->first();
+            if ($invoice === null) {
+                throw new BusinessRuleException('Only a posted invoice can be voided.', 'invoice_not_voidable');
+            }
+            if ($invoice->sales_order_id !== null) {
+                DB::table('sales_orders')->where('id', $invoice->sales_order_id)->lockForUpdate()->first();
+            }
+            if (($blocker = $this->voidBlocker($invoice)) !== null) {
+                throw new BusinessRuleException($blocker['message'], $blocker['code']);
+            }
+            $this->periods->assertOpen((string) $invoice->invoice_date);
+            $today = now()->toDateString();
+            $this->periods->assertOpen($today);
+
+            if ($invoice->receivable_entry_id !== null) {
+                $correction = $this->ledger->recordReceivable($actor, (int) $invoice->customer_id, [
+                    'kind' => 'correction', 'direction' => 'credit', 'document_number' => $invoice->number,
+                    'source_type' => 'sales_invoice_void', 'source_id' => $invoice->id, 'effective_date' => $today,
+                    'currency' => $invoice->currency, 'amount_minor' => $invoice->total_minor,
+                ]);
+                $this->ledger->allocateReceivable($actor, (int) $invoice->receivable_entry_id, $correction, (int) $invoice->total_minor, $today);
+            }
+            foreach (DB::table('sales_invoice_lines')->where('sales_invoice_id', $invoiceId)->whereNotNull('sales_order_line_id')->get() as $line) {
+                $orderLine = DB::table('sales_order_lines')->where('id', $line->sales_order_line_id)->lockForUpdate()->first();
+                $remaining = ExactMath::parseQuantity((string) $orderLine->invoiced_quantity) - ExactMath::parseQuantity((string) $line->quantity);
+                DB::table('sales_order_lines')->where('id', $orderLine->id)->update(['invoiced_quantity' => ExactMath::formatQuantity(max(0, $remaining))]);
+            }
+            DB::table('sales_invoices')->where('id', $invoiceId)->update([
+                'status' => 'voided', 'voided_at' => now(), 'voided_by' => $actor->id, 'void_reason' => trim($reason), 'updated_at' => now(),
+            ]);
+            if ($invoice->sales_order_id !== null) {
+                $this->refreshOrderStatus((int) $invoice->sales_order_id);
+            }
+            $this->audit->record($actor->id, 'SAL', 'sales_invoice_voided', 'sales_invoice', $invoiceId, [
+                'number' => $invoice->number, 'total_minor' => (int) $invoice->total_minor, 'reason' => trim($reason),
+            ]);
+        }, 3);
+    }
+
+    /** True when an order line was dispatched beyond what would stay invoiced after this void. */
+    private function voidLeavesDispatchUninvoiced(int $invoiceId): bool
+    {
+        foreach (DB::table('sales_invoice_lines')->where('sales_invoice_id', $invoiceId)->whereNotNull('sales_order_line_id')->get() as $line) {
+            $orderLine = DB::table('sales_order_lines')->where('id', $line->sales_order_line_id)->first();
+            $stillInvoiced = ExactMath::parseQuantity((string) $orderLine->invoiced_quantity) - ExactMath::parseQuantity((string) $line->quantity);
+            if (ExactMath::parseQuantity((string) $orderLine->dispatched_quantity) > $stillInvoiced) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -513,6 +613,16 @@ final class SalesService
             ->orderByDesc('effective_from')->value('due_period_days');
 
         return CarbonImmutable::parse($date)->addDays((int) ($days ?? 0))->toDateString();
+    }
+
+    /** Goods never leave against a voided invoice or one already fully credited (FR-RET-10). */
+    private function assertDispatchable(object $invoice): void
+    {
+        $credited = (int) DB::table('credit_notes')->where('sales_invoice_id', $invoice->id)->where('status', 'posted')->sum('amount_minor');
+        if ($invoice->status !== 'posted' || $credited >= (int) $invoice->total_minor) {
+            throw new BusinessRuleException("Invoice {$invoice->number} is ".($invoice->status !== 'posted' ? 'voided' : 'fully credited')
+                .'; nothing can be dispatched against it.', 'invoice_not_dispatchable');
+        }
     }
 
     private function refreshOrderStatus(int $orderId): void
