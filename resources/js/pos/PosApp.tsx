@@ -21,14 +21,13 @@ type Item = {
 };
 type Category = { id: number; name: string; item_count: number };
 type Permissions = { allow_override: boolean; allow_discount: boolean; allow_charge: boolean; allow_credit: boolean; can_reprint: boolean; can_register_customer?: boolean };
-type Routes = Record<'quote' | 'complete' | 'carts' | 'hold' | 'completions' | 'customers' | 'credit_notes' | 'receipts' | 'sessions' | 'approvals' | 'items' | 'customer_search' | 'customer_register' | 'customer_pages', string>;
+type Routes = Record<'quote' | 'complete' | 'carts' | 'hold' | 'completions' | 'customers' | 'credit_notes' | 'receipts' | 'sessions' | 'approvals' | 'items' | 'item_lookup' | 'customer_search' | 'customer_register' | 'customer_pages', string>;
 type Bootstrap = {
     currency: string;
     registers: Register[];
     sessions: Session[];
     customers: Customer[];
     tenders: Tender[];
-    items: Item[];
     categories: Category[];
     permissions: Permissions;
     routes: Routes;
@@ -360,39 +359,38 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         scanRef.current?.focus();
     };
 
-    const scanItem = (event: FormEvent) => {
+    // Scans resolve on the server so the counter never downloads the whole catalogue (NFR-01, FR-POS-02).
+    const scanItem = async (event: FormEvent) => {
         event.preventDefault();
-        const normalized = scan.trim().toUpperCase();
-        if (!normalized) return;
+        const code = scan.trim();
+        if (!code || !registerId) return;
         if (activeIndex >= 0 && suggestions[activeIndex]) {
             add(suggestions[activeIndex]);
             return;
         }
-        const serialMatch = bootstrap.items.flatMap((item) => item.serials
-            .filter((serial) => serial.serial.toUpperCase() === normalized && serial.location_id === register?.location_id)
-            .map((serial) => ({ item, serial })));
-        if (serialMatch.length === 1) {
-            add(serialMatch[0].item, serialMatch[0].serial.id);
-            return;
+        try {
+            const exact = (await axios.get(routes.item_lookup, { params: { register_id: registerId, code } })).data;
+            const matches: Item[] = exact.data;
+            const serialId: number | null = exact.meta?.serial_holding_id ?? null;
+            if (matches.length === 1) {
+                add(matches[0], serialId ?? undefined);
+                return;
+            }
+            if (matches.length > 1) {
+                setChoices(matches);
+                notify('That code matches more than one item. Choose the correct item.', 'error');
+                return;
+            }
+            const searched: Item[] = (await axios.get(routes.items, { params: { register_id: registerId, q: code, limit: 12 } })).data.data;
+            if (searched.length === 1) {
+                add(searched[0]);
+                return;
+            }
+            setChoices(searched);
+            notify(searched.length ? 'Choose an item from the search results.' : 'No item matches that barcode, serial, SKU or name.', 'error');
+        } catch (error) {
+            notify(errorMessage(error, 'The item could not be looked up.'), 'error');
         }
-        const matches = bootstrap.items.filter((item) => item.sku.toUpperCase() === normalized
-            || item.identifiers.some((identifier) => identifier.toUpperCase() === normalized));
-        if (matches.length === 1) {
-            add(matches[0]);
-            return;
-        }
-        if (matches.length > 1) {
-            setChoices(matches);
-            notify('That code matches more than one item. Choose the correct item.', 'error');
-            return;
-        }
-        const searched = bootstrap.items.filter((item) => `${item.sku} ${item.name}`.toLowerCase().includes(scan.trim().toLowerCase()));
-        if (searched.length === 1) {
-            add(searched[0]);
-            return;
-        }
-        setChoices(searched.slice(0, 12));
-        notify(searched.length ? 'Choose an item from the search results.' : 'No item matches that barcode, serial, SKU or name.', 'error');
     };
 
     const onSearchKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -467,8 +465,10 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         setBusy(true);
         try {
             const data = (await axios.get(`${routes.carts}/${cartId}`)).data.data;
+            const ids = [...new Set((data.lines as Record<string, unknown>[]).map((line) => Number(line.item_variant_id)))];
+            const current: Item[] = ids.length ? (await axios.get(routes.items, { params: { register_id: registerId, ids } })).data.data : [];
             const recalled: CartLine[] = data.lines.flatMap((line: Record<string, unknown>) => {
-                const item = bootstrap.items.find((entry) => entry.id === line.item_variant_id);
+                const item = current.find((entry) => entry.id === Number(line.item_variant_id));
                 if (!item) return [];
                 const override = line.override_unit_price_minor !== undefined
                     ? { price: toMajor(Number(line.override_unit_price_minor)), reason: String(line.override_reason ?? ''), approvalId: '' } : null;

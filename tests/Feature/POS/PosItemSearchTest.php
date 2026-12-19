@@ -88,5 +88,39 @@ final class PosItemSearchTest extends TestCase
         $this->actingAs($f['cashier'])->getJson('/pos/items?register_id='.$f['register2'])->assertNotFound();
         $this->actingAs($f['cashier'])->getJson('/pos/items')->assertUnprocessable();
         $this->actingAs($f['auditor'])->getJson('/pos/items?register_id='.$f['register'])->assertForbidden();
+        $this->actingAs($f['cashier'])->getJson('/pos/items/lookup?register_id='.$f['register2'].'&code=MSE-WL')->assertNotFound();
+        $this->actingAs($f['auditor'])->getJson('/pos/items/lookup?register_id='.$f['register'].'&code=MSE-WL')->assertForbidden();
+    }
+
+    /** NFR-01: the counter page no longer embeds the catalogue; scans resolve on the server (FR-POS-02). */
+    public function test_scan_lookup_resolves_serials_codes_and_ambiguity_on_the_server(): void
+    {
+        $f = $this->shop();
+        $lookup = fn (string $code) => $this->actingAs($f['cashier'])
+            ->getJson('/pos/items/lookup?'.http_build_query(['register_id' => $f['register'], 'code' => $code]))->assertOk();
+
+        $this->actingAs($f['cashier'])->withoutVite()->get('/pos')->assertOk()->assertDontSee('LAP-SN-001');
+
+        $serial = $lookup(' lap-sn-002 ');
+        $this->assertSame([$f['laptop']], array_column($serial->json('data'), 'id'));
+        $this->assertSame($f['serials']['LAP-SN-002'], $serial->json('meta.serial_holding_id'));
+
+        $sku = $lookup('mse-wl');
+        $this->assertSame([$f['mouse']], array_column($sku->json('data'), 'id'));
+        $this->assertNull($sku->json('meta.serial_holding_id'));
+
+        DB::table('item_identifiers')->insert([
+            ['item_variant_id' => $f['keyboard'], 'type' => 'barcode', 'value' => '4790001', 'normalized_value' => '4790001', 'active_lookup_key' => null, 'active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['item_variant_id' => $f['keyboard'], 'type' => 'barcode', 'value' => 'MSE-WL', 'normalized_value' => 'MSE-WL', 'active_lookup_key' => null, 'active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['item_variant_id' => $f['mouse'], 'type' => 'barcode', 'value' => '4790009', 'normalized_value' => '4790009', 'active_lookup_key' => null, 'active' => false, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $this->assertSame([$f['keyboard']], array_column($lookup('4790001')->json('data'), 'id'));
+        $this->assertSame([], $lookup('4790009')->json('data'));
+        $this->assertEqualsCanonicalizing([$f['mouse'], $f['keyboard']], array_column($lookup('MSE-WL')->json('data'), 'id'));
+        $this->assertSame([], $lookup('NO-SUCH-CODE')->json('data'));
+
+        $byIds = $this->actingAs($f['cashier'])
+            ->getJson('/pos/items?'.http_build_query(['register_id' => $f['register'], 'ids' => [$f['mouse'], $f['laptop']]]))->assertOk();
+        $this->assertEqualsCanonicalizing([$f['mouse'], $f['laptop']], array_column($byIds->json('data'), 'id'));
     }
 }

@@ -36,6 +36,54 @@ final class InventoryLedger
         ));
     }
 
+    /**
+     * Scaled sellable, quarantined, damaged and reserved quantities for many items at once, with the same rules as
+     * balance() and reserved(), in three grouped queries (NFR-03). Keys are "location:variant"; items with no opening
+     * stock, movement or active reservation at a location are absent (all zero).
+     *
+     * @param  list<int>  $locationIds
+     * @param  list<int>|null  $variantIds  null for every item
+     * @return array<string, array{sellable: int, quarantined: int, damaged: int, reserved: int}>
+     */
+    public function balances(array $locationIds, ?array $variantIds = null): array
+    {
+        $balances = [];
+        if ($locationIds === []) {
+            return $balances;
+        }
+        $add = function (object $row, string $field, int $scaled) use (&$balances): void {
+            $key = $row->location_id.':'.$row->item_variant_id;
+            $balances[$key] ??= ['sellable' => 0, 'quarantined' => 0, 'damaged' => 0, 'reserved' => 0];
+            $balances[$key][$field] += $scaled;
+        };
+        $scope = fn ($query) => $query->whereIn('location_id', $locationIds)
+            ->when($variantIds !== null, fn ($inner) => $inner->whereIn('item_variant_id', $variantIds));
+
+        $scope(DB::table('opening_stock'))->whereNotNull('item_variant_id')->groupBy('location_id', 'item_variant_id')
+            ->selectRaw('location_id, item_variant_id, SUM(available_quantity) as total')->get()
+            ->each(fn ($row) => $add($row, 'sellable', $this->scaled($row->total)));
+        $scope(DB::table('stock_movements'))->whereIn('condition', ['sellable', 'quarantined', 'damaged'])
+            ->groupBy('location_id', 'item_variant_id', 'condition')
+            ->selectRaw('location_id, item_variant_id, `condition`, SUM(quantity) as total')->get()
+            ->each(fn ($row) => $add($row, $row->condition, $this->scaled($row->total)));
+        $scope(DB::table('stock_reservations'))->where('status', 'active')->groupBy('location_id', 'item_variant_id')
+            ->selectRaw('location_id, item_variant_id, SUM(GREATEST(quantity - consumed_quantity - released_quantity, 0)) as total')->get()
+            ->each(fn ($row) => $add($row, 'reserved', $this->scaled($row->total)));
+
+        return $balances;
+    }
+
+    /** A signed SQL decimal sum as an exact scaled integer. */
+    private function scaled(string|int|float|null $total): int
+    {
+        if (! preg_match('/\A(-?)(\d+)(?:\.(\d+))?\z/', trim((string) ($total ?? '0')), $match)) {
+            return (int) round(((float) $total) * ExactMath::QUANTITY_SCALE);
+        }
+        $value = ((int) $match[2]) * ExactMath::QUANTITY_SCALE + (int) str_pad(substr($match[3] ?? '', 0, 6), 6, '0');
+
+        return $match[1] === '-' ? -$value : $value;
+    }
+
     public function available(int $locationId, int $variantId): int
     {
         return max(0, $this->balance($locationId, $variantId) - $this->reserved($locationId, $variantId));

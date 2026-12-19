@@ -4,13 +4,11 @@ namespace App\Http\Controllers\POS;
 
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\AuthorizationService;
-use App\Domain\Inventory\Services\InventoryLedger;
 use App\Domain\Parties\Actions\QuickCustomerRegistration;
 use App\Domain\Parties\Queries\CustomerDirectory;
 use App\Domain\Payments\Services\CustomerFunds;
 use App\Domain\POS\Actions\PosService;
 use App\Domain\POS\Queries\PosCatalogue;
-use App\Domain\Pricing\Services\ExactMath;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Shared\Exceptions\BusinessRuleException;
@@ -24,7 +22,7 @@ final class PosController extends Controller
 {
     public function __construct(private readonly AuthorizationService $authorization) {}
 
-    public function index(Request $request, InventoryLedger $inventory, PosCatalogue $catalogue): View
+    public function index(Request $request, PosCatalogue $catalogue): View
     {
         $user = $request->user();
         $registerIds = DB::table('register_staff')->where('user_id', $user->id)->pluck('register_id');
@@ -50,24 +48,11 @@ final class PosController extends Controller
                 'quote' => route('pos.quote'), 'complete' => route('pos.complete'), 'carts' => route('pos.carts.index'),
                 'hold' => route('pos.carts.hold'), 'completions' => url('/pos/completions'), 'customers' => url('/pos/customers'),
                 'credit_notes' => route('pos.credit-notes'), 'receipts' => url('/pos/receipts'), 'sessions' => route('sessions.index'),
-                'approvals' => route('approvals.index'), 'items' => route('pos.items'),
+                'approvals' => route('approvals.index'), 'items' => route('pos.items'), 'item_lookup' => route('pos.items.lookup'),
                 'customer_search' => route('pos.customers.search'), 'customer_register' => route('pos.customers.register'),
                 'customer_pages' => url('/customers'),
             ],
             'categories' => $catalogue->categories(),
-            'items' => DB::table('item_variants as variant')->join('items as item', 'item.id', '=', 'variant.item_id')
-                ->where('variant.active', true)->where('item.active', true)->where('item.type', 'goods')
-                ->orderBy('variant.sku')->get(['variant.id', 'variant.sku', 'variant.tracking_mode', 'variant.sales_price_minor', 'item.name'])
-                ->map(function ($item) use ($registers, $inventory) {
-                    $item->identifiers = DB::table('item_identifiers')->where('item_variant_id', $item->id)->where('active', true)->pluck('value')->all();
-                    $item->availability = $registers->mapWithKeys(fn ($register): array => [
-                        $register->id => ExactMath::formatQuantity($inventory->available((int) $register->location_id, (int) $item->id)),
-                    ])->all();
-                    $item->serials = DB::table('stock_serial_holdings')->where('item_variant_id', $item->id)->where('active', true)
-                        ->where('condition', 'sellable')->whereIn('location_id', $registers->pluck('location_id'))->get(['id', 'location_id', 'serial']);
-
-                    return $item;
-                }),
         ];
 
         return view('pos.index', compact('bootstrap'));
@@ -82,17 +67,41 @@ final class PosController extends Controller
             'category_id' => ['sometimes', 'nullable', 'integer', 'exists:categories,id'],
             'in_stock' => ['sometimes', 'boolean'],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:'.PosCatalogue::MAX_LIMIT],
+            'ids' => ['sometimes', 'array', 'max:100'],
+            'ids.*' => ['integer'],
         ]);
-        $register = DB::table('registers as register')
-            ->join('register_staff as staff', 'staff.register_id', '=', 'register.id')
-            ->where('register.id', $data['register_id'])->where('staff.user_id', $request->user()->id)
-            ->where('register.active', true)->first(['register.id', 'register.location_id']);
-        abort_if($register === null, 404);
+        $register = $this->assignedRegister($request->user(), (int) $data['register_id']);
+        if (isset($data['ids'])) {
+            return response()->json(['data' => $catalogue->byIds($register, $data['ids']), 'meta' => ['has_more' => false]]);
+        }
 
         $result = $catalogue->search($register, (string) ($data['q'] ?? ''), isset($data['category_id']) ? (int) $data['category_id'] : null,
             (bool) ($data['in_stock'] ?? false), (int) ($data['limit'] ?? 24));
 
         return response()->json(['data' => $result['items'], 'meta' => ['has_more' => $result['has_more']]]);
+    }
+
+    /** Exact barcode, SKU or serial lookup for a scan; several items mean the code needs disambiguation. */
+    public function lookup(Request $request, PosCatalogue $catalogue): JsonResponse
+    {
+        $data = $request->validate([
+            'register_id' => ['required', 'integer'],
+            'code' => ['required', 'string', 'max:160'],
+        ]);
+        $result = $catalogue->lookup($this->assignedRegister($request->user(), (int) $data['register_id']), $data['code']);
+
+        return response()->json(['data' => $result['items'], 'meta' => ['serial_holding_id' => $result['serial_holding_id']]]);
+    }
+
+    private function assignedRegister(User $user, int $registerId): object
+    {
+        $register = DB::table('registers as register')
+            ->join('register_staff as staff', 'staff.register_id', '=', 'register.id')
+            ->where('register.id', $registerId)->where('staff.user_id', $user->id)
+            ->where('register.active', true)->first(['register.id', 'register.location_id']);
+        abort_if($register === null, 404);
+
+        return $register;
     }
 
     public function carts(Request $request, PosService $pos): JsonResponse
