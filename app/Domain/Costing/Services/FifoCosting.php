@@ -10,11 +10,14 @@ use Illuminate\Support\Facades\DB;
 
 final class FifoCosting
 {
-    public function __construct(private readonly OperationsAudit $audit) {}
+    public function __construct(
+        private readonly OperationsAudit $audit,
+        private readonly PeriodGuard $periods,
+    ) {}
 
     public function consume(User $actor, int $fulfillmentLineId, int $locationId, int $variantId, int $quantity, string $effectiveDate): int
     {
-        $this->assertOpenDate($effectiveDate);
+        $this->periods->assertOpen($effectiveDate);
         $remaining = $quantity;
         $totalCost = 0;
         foreach ($this->eligibleLayers($locationId, $variantId) as $layer) {
@@ -49,8 +52,12 @@ final class FifoCosting
         return $totalCost;
     }
 
-    public function restoreReturn(User $actor, int $returnLineId, int $invoiceLineId, int $quantity): int
+    public function restoreReturn(User $actor, int $returnLineId, int $invoiceLineId, int $quantity, string $condition = 'sellable'): int
     {
+        $this->periods->assertOpen(now()->toDateString());
+        if (! in_array($condition, ['sellable', 'damaged', 'quarantined'], true)) {
+            throw new BusinessRuleException('The returned cost condition is invalid.', 'invalid_return_cost_condition');
+        }
         $allocations = DB::table('inventory_cost_allocations as allocation')
             ->join('sales_fulfillment_lines as line', 'line.id', '=', 'allocation.sales_fulfillment_line_id')
             ->where('line.sales_invoice_line_id', $invoiceLineId)
@@ -80,13 +87,16 @@ final class FifoCosting
             if ($layer === null) {
                 throw new BusinessRuleException('The original cost layer is unavailable.', 'return_cost_layer_missing');
             }
+            // Layers back all physical stock at the location whatever its condition, so damaged and
+            // quarantined returns are held at their original cost until sold, released or written off.
             $next = ExactMath::parseQuantity((string) $layer->remaining_quantity) + $take;
             DB::table($table)->where('id', $layer->id)->update([
                 'remaining_quantity' => ExactMath::formatQuantity($next), 'updated_at' => now(),
             ]);
             DB::table('return_cost_restorations')->insert([
                 'customer_return_line_id' => $returnLineId, 'inventory_cost_allocation_id' => $allocation->id,
-                'quantity' => ExactMath::formatQuantity($take), 'cost_minor' => $cost, 'created_at' => now(),
+                'quantity' => ExactMath::formatQuantity($take), 'cost_minor' => $cost,
+                'condition' => $condition, 'created_at' => now(),
             ]);
             $remaining -= $take;
             $totalCost += $cost;
@@ -95,18 +105,25 @@ final class FifoCosting
             throw new BusinessRuleException('The return exceeds the original dispatched cost allocation.', 'return_cost_exceeded');
         }
         $this->audit->record($actor->id, 'VAL', 'return_cost_restored', 'customer_return_line', $returnLineId, [
-            'quantity' => ExactMath::formatQuantity($quantity), 'cost_minor' => $totalCost,
+            'quantity' => ExactMath::formatQuantity($quantity), 'cost_minor' => $totalCost, 'condition' => $condition,
         ]);
 
         return $totalCost;
     }
 
-    public function adjustProvisionalCost(User $actor, int $layerId, int $finalUnitCostMinor, string $reason): int
+    public function adjustProvisionalCost(User $actor, int $layerId, int $finalUnitCostMinor, string $reason, ?int $supplierBillLineId = null): int
     {
-        return DB::transaction(function () use ($actor, $layerId, $finalUnitCostMinor, $reason): int {
+        return DB::transaction(function () use ($actor, $layerId, $finalUnitCostMinor, $reason, $supplierBillLineId): int {
             $layer = DB::table('inventory_cost_layers')->where('id', $layerId)->lockForUpdate()->first();
-            if ($layer === null || $layer->reversed_at !== null || $finalUnitCostMinor < 0) {
+            if ($layer === null || $layer->reversed_at !== null || ! $layer->provisional || $finalUnitCostMinor < 0 || trim($reason) === '') {
                 throw new BusinessRuleException('The provisional cost layer cannot be adjusted.', 'invalid_cost_adjustment');
+            }
+            // The adjustment is dated today, so today's period must be open; the receipt's own period may be closed.
+            $this->periods->assertOpen(now()->toDateString());
+            if ($supplierBillLineId !== null && ! DB::table('supplier_bill_lines as line')->join('supplier_bills as bill', 'bill.id', '=', 'line.supplier_bill_id')
+                ->where('line.id', $supplierBillLineId)->where('line.goods_receipt_line_id', $layer->goods_receipt_line_id)
+                ->where('bill.status', 'posted')->exists()) {
+                throw new BusinessRuleException('Choose a posted supplier bill line matched to this receipt layer.', 'invalid_provisional_bill_line');
             }
             $difference = $finalUnitCostMinor - (int) $layer->unit_cost_minor;
             $remaining = ExactMath::parseQuantity((string) $layer->remaining_quantity);
@@ -116,8 +133,10 @@ final class FifoCosting
             $consumedEffect = $this->signedQuantityCost($consumed, $difference);
             $id = DB::table('valuation_adjustments')->insertGetId([
                 'inventory_cost_layer_id' => $layerId, 'unit_cost_difference_minor' => $difference,
+                'supplier_bill_line_id' => $supplierBillLineId,
                 'remaining_stock_effect_minor' => $remainingEffect, 'consumed_cost_effect_minor' => $consumedEffect,
-                'reason' => trim($reason), 'approved_by' => $actor->id, 'created_at' => now(),
+                'reason' => trim($reason), 'effective_date' => now()->toDateString(),
+                'approved_by' => $actor->id, 'created_at' => now(),
             ]);
             DB::table('inventory_cost_layers')->where('id', $layerId)->update([
                 'unit_cost_minor' => $finalUnitCostMinor, 'provisional' => false, 'updated_at' => now(),
@@ -132,7 +151,7 @@ final class FifoCosting
 
     public function postStockAdjustment(User $actor, int $adjustmentId, int $locationId, int $variantId, int $signedQuantity, int $unitCostMinor, string $effectiveDate): int
     {
-        $this->assertOpenDate($effectiveDate);
+        $this->periods->assertOpen($effectiveDate);
         if ($signedQuantity > 0) {
             DB::table('inventory_adjustment_cost_layers')->insert([
                 'stock_adjustment_id' => $adjustmentId, 'location_id' => $locationId, 'item_variant_id' => $variantId,
@@ -224,14 +243,6 @@ final class FifoCosting
         return $opening->concat($receipts)->concat($adjustments)->sortBy([
             ['effective_date', 'asc'], ['id', 'asc'],
         ])->values()->all();
-    }
-
-    private function assertOpenDate(string $date): void
-    {
-        if (DB::table('reporting_periods')->where('status', 'closed')
-            ->whereDate('starts_on', '<=', $date)->whereDate('ends_on', '>=', $date)->exists()) {
-            throw new BusinessRuleException('Stock cannot be posted into a closed reporting period.', 'closed_period_posting');
-        }
     }
 
     private function signedQuantityCost(int $quantity, int $unitDifference): int

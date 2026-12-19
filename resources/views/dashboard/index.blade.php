@@ -59,6 +59,27 @@
         </div>
     </section>
 
+    @can('reports.view')
+    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <a class="metric-card transition hover:border-blue-300 dark:hover:border-blue-700" href="{{ route('reports.show', ['report' => 'stock']) }}">
+            <p class="metric-label">Stock exceptions</p><p class="metric-value">{{ number_format($metrics['stock_exceptions']) }}</p>
+        </a>
+        @can('parties.statements.view')
+        <a class="metric-card transition hover:border-blue-300 dark:hover:border-blue-700" href="{{ route('reports.show', ['report' => 'customer-aging', 'as_of' => now()->toDateString()]) }}">
+            <p class="metric-label">Customer dues</p><p class="metric-value">{{ $money($metrics['customer_due_minor']) }}</p>
+        </a>
+        <a class="metric-card transition hover:border-blue-300 dark:hover:border-blue-700" href="{{ route('reports.show', ['report' => 'supplier-aging', 'as_of' => now()->toDateString()]) }}">
+            <p class="metric-label">Supplier dues</p><p class="metric-value">{{ $money($metrics['supplier_due_minor']) }}</p>
+        </a>
+        @endcan
+        @can('sessions.view')
+        <a class="metric-card transition hover:border-blue-300 dark:hover:border-blue-700" href="{{ route('reports.show', ['report' => 'cash-sessions', 'from' => now()->toDateString(), 'to' => now()->toDateString()]) }}">
+            <p class="metric-label">Cash variance today</p><p class="metric-value">{{ $money($metrics['cash_variance_minor']) }}</p>
+        </a>
+        @endcan
+    </section>
+    @endcan
+
     <div class="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
         <section class="app-panel" aria-labelledby="actions-heading">
             <div class="app-panel-header">

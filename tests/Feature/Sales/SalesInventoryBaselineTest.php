@@ -105,6 +105,19 @@ final class SalesInventoryBaselineTest extends TestCase
         $this->assertDatabaseHas('return_cost_restorations', ['customer_return_line_id' => $returnLine, 'quantity' => '1.000000', 'cost_minor' => 1000]);
         $this->assertDatabaseHas('credit_notes', ['id' => $credit, 'amount_minor' => 1500]);
         $this->assertDatabaseHas('credit_note_uses', ['credit_note_id' => $credit, 'use_type' => 'invoice', 'amount_minor' => 1500]);
+
+        // Margin and sales analysis net the return off the invoice line (batched per-line sums, NFR-03).
+        $dates = http_build_query(['from' => '2026-12-01', 'to' => now()->toDateString()]);
+        $this->actingAs($this->user(RoleCode::Administrator))->getJson("/reports/gross-profit?{$dates}")->assertOk()
+            ->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.net_revenue_minor', 1500)
+            ->assertJsonPath('rows.0.sold_cost_minor', 1000)
+            ->assertJsonPath('rows.0.unfulfilled', false)
+            ->assertJsonPath('rows.0.provisional_cost', false)
+            ->assertJsonPath('gross_profit_minor', 500);
+        $this->getJson("/reports/analysis/sales?{$dates}")->assertOk()
+            ->assertJsonPath('rows.0.return_credit_minor', 1500)
+            ->assertJsonPath('total_minor', 1500);
     }
 
     public function test_stock_count_posts_one_fifo_valued_adjustment(): void
@@ -175,6 +188,10 @@ final class SalesInventoryBaselineTest extends TestCase
         $register = DB::table('registers')->insertGetId(['location_id' => $location, 'code' => 'R1', 'name' => 'Register 1', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('location_staff')->insert(['location_id' => $location, 'user_id' => $cashier->id]);
         DB::table('register_staff')->insert(['register_id' => $register, 'location_id' => $location, 'user_id' => $cashier->id]);
+        foreach ([$manager, $inventory, $accounts] as $staff) {
+            // Location-scoped operations require each operator to be assigned to the location.
+            DB::table('location_staff')->insert(['location_id' => $location, 'user_id' => $staff->id]);
+        }
         $party = DB::table('parties')->insertGetId(['type' => 'individual', 'display_name' => 'Test Customer', 'normalized_name' => 'test customer', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
         $customer = DB::table('customers')->insertGetId(['party_id' => $party, 'account_number' => 'C-001', 'terms_days' => 30, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('customer_credit_policies')->insert(['customer_id' => $customer, 'eligible' => true, 'credit_limit_minor' => 100000, 'due_period_days' => 30, 'on_hold' => false, 'effective_from' => '2026-01-01', 'created_at' => now(), 'updated_at' => now()]);

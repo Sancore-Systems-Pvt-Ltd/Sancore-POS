@@ -21,6 +21,8 @@ class ApprovalController
         PermissionCode::CreditSalesPost->value,
         PermissionCode::RefundsProcess->value,
         PermissionCode::CashMovementsManage->value,
+        PermissionCode::CreditsPost->value,
+        PermissionCode::InventoryAdjustmentsPost->value,
         PermissionCode::ProtectedDataExport->value,
     ];
 

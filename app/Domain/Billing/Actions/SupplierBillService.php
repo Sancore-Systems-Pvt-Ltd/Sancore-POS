@@ -4,6 +4,7 @@ namespace App\Domain\Billing\Actions;
 
 use App\Domain\Billing\Services\AllocateBillingNumber;
 use App\Domain\Billing\Services\BillingAudit;
+use App\Domain\Costing\Services\PeriodGuard;
 use App\Domain\Parties\Services\AccountLedger;
 use App\Domain\Pricing\Services\ExactMath;
 use App\Models\User;
@@ -146,6 +147,7 @@ final class SupplierBillService
             if ($bill->status !== 'draft') {
                 throw new BusinessRuleException('Only a draft supplier bill can be posted.', 'supplier_bill_not_draft');
             }
+            app(PeriodGuard::class)->assertOpen((string) $bill->bill_date);
             if ($bill->duplicate_of_id !== null && $bill->duplicate_resolved_at === null) {
                 throw new BusinessRuleException('Resolve the duplicate supplier invoice warning before posting.', 'duplicate_bill_resolution_required');
             }

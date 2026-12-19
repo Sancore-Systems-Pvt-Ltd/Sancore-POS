@@ -1,12 +1,23 @@
 import './bootstrap';
 import './theme';
+import './sidebar';
 import axios from 'axios';
 import { createRoot } from 'react-dom/client';
 import { CatalogueApp } from './catalogue/CatalogueApp';
 import type { CatalogueBootstrap } from './catalogue/types';
 import { PosApp } from './pos/PosApp';
 
-const catalogueRoot = document.querySelector<HTMLElement>('#catalogue-app');
+// Irreversible business actions ask for confirmation before the form is submitted (RS 11.2).
+document.addEventListener('submit', (event) => {
+    const form = event.target as HTMLFormElement;
+    const message = form.dataset.confirm;
+    if (message && !window.confirm(message)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }
+}, true);
+
+const catalogueRoot =document.querySelector<HTMLElement>('#catalogue-app');
 if (catalogueRoot) {
     const bootstrap = JSON.parse(catalogueRoot.dataset.bootstrap ?? '{}') as CatalogueBootstrap;
     createRoot(catalogueRoot).render(<CatalogueApp bootstrap={bootstrap} />);

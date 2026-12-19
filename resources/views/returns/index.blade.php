@@ -1,20 +1,27 @@
 @extends('layouts.app')
+@use('App\Shared\Support\Money')
 @section('title', 'Returns | SanCore POS')
 @section('content')
 <div class="app-page space-y-6">
-    <header class="app-page-header"><div><p class="app-eyebrow">Sales</p><h1 class="app-page-title">Returns & exchanges</h1><p class="app-page-description">Review requests, inspect returned goods and control how each customer credit is used.</p></div></header>
-    <div class="grid gap-4 sm:grid-cols-3">
-        <article class="metric-card"><p class="metric-label">All returns</p><p class="metric-value">{{ $returns->count() }}</p><p class="metric-note">Latest return records</p></article>
-        <article class="metric-card"><p class="metric-label">Awaiting review</p><p class="metric-value">{{ $returns->where('status', 'requested')->count() }}</p><p class="metric-note">Require manager approval</p></article>
-        <article class="metric-card"><p class="metric-label">Approved</p><p class="metric-value">{{ $returns->where('status', 'approved')->count() }}</p><p class="metric-note">Ready for receiving</p></article>
-    </div>
+    <header class="app-page-header"><div><p class="app-eyebrow">Sales</p><h1 class="app-page-title">Returns & exchanges</h1><p class="app-page-description">Find the original dispatch, approve expected goods, record actual condition and control the resulting credit.</p></div></header>
+    @if(session('status'))<p class="app-notice app-notice-success">{{ session('status') }}</p>@endif
+    <x-form-errors />
+    @can('returns.manage')
+    <section class="app-panel p-4">
+        <h2 class="app-section-title">Find an invoice</h2>
+        <form method="GET" action="{{ route('returns.index') }}" class="mt-3 flex flex-wrap items-end gap-3"><label class="app-label min-w-72 flex-1">Invoice number, customer or account<input name="find" class="app-input" value="{{ request('find') }}" placeholder="INV-CMB-000001 or Lanka Traders"></label><button class="app-button-secondary">Find sale</button></form>
+        <div class="mt-4 app-table-wrap"><table class="app-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th class="text-right">Total</th><th></th></tr></thead><tbody>@forelse($invoices as $invoice)<tr><td class="font-semibold">{{ $invoice->number }}</td><td>{{ $invoice->customer_name ?? 'Walk-in customer' }}</td><td>{{ $invoice->invoice_date }}</td><td class="text-right">{{ Money::format($invoice->total_minor, $invoice->currency) }}</td><td><a class="app-button-secondary" href="{{ route('returns.create', ['invoice_id' => $invoice->id]) }}">Check eligibility</a></td></tr>@empty<tr><td colspan="5" class="app-empty">No posted invoice matches that search.</td></tr>@endforelse</tbody></table></div>
+    </section>
+    @endcan
     <section class="app-panel">
         <div class="app-panel-header"><div><h2 class="app-section-title">Return register</h2><p class="app-help">Newest requests first</p></div></div>
-        <div class="app-table-wrap"><table class="app-table"><thead><tr><th>Return</th><th>Status</th><th>Reason</th><th>Requested</th></tr></thead><tbody>
-            @forelse($returns as $return)
-                <tr><td class="font-bold text-slate-950">{{ $return->number }}</td><td><span class="app-badge">{{ str($return->status)->replace('_', ' ') }}</span></td><td class="max-w-xl">{{ $return->reason }}</td><td>{{ $return->requested_at }}</td></tr>
-            @empty<tr><td colspan="4"><div class="app-empty">No customer returns have been requested.</div></td></tr>@endforelse
+        <div class="app-table-wrap"><table class="app-table"><thead><tr><th>Return</th><th>Invoice</th><th>Customer</th><th>Status</th><th>Reason</th><th>Requested</th></tr></thead><tbody>
+            @forelse($returns as $return)<tr><td><a class="app-link font-bold" href="{{ route('returns.show', $return->id) }}">{{ $return->number }}</a></td><td>{{ $return->invoice_number }}</td><td>{{ $return->customer_name ?? 'Walk-in customer' }}</td><td><x-status-badge :status="$return->status" /></td><td class="max-w-xl">{{ $return->reason }}</td><td>{{ $return->created_at }}</td></tr>
+            @empty<tr><td colspan="6" class="app-empty">No customer returns have been requested.</td></tr>@endforelse
         </tbody></table></div>
     </section>
+    @can('returns.credits.post')
+    <section class="app-panel p-4"><h2 class="app-section-title">Financial-only credit</h2><p class="app-help mt-1">No stock moves. An exact approved exception for returns.credits.post is mandatory.</p><form method="POST" action="{{ route('returns.credits.financial') }}" class="app-form-grid mt-3" data-confirm="Post this financial-only credit without receiving goods?">@csrf<input type="hidden" name="posting_key" value="{{ Illuminate\Support\Str::uuid() }}"><label class="app-label">Invoice ID<input name="sales_invoice_id" type="number" min="1" required class="app-input"></label><label class="app-label">Amount<input name="amount" inputmode="decimal" required class="app-input" placeholder="0.00"></label><label class="app-label">Approval ID<input name="approval_id" type="number" min="1" required class="app-input"></label><label class="app-label">Reason<input name="reason" maxlength="1000" required class="app-input" placeholder="Pricing or service correction"></label><div><button class="app-button-danger">Post financial credit</button></div></form></section>
+    @endcan
 </div>
 @endsection

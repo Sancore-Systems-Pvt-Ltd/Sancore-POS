@@ -32,6 +32,7 @@
         'rounding_increment_minor' => ['Rounding increment in minor currency units', 'number', true, 'Enter the rounding step in the smallest currency unit. Use 1 to round to one minor unit.'],
         'return_window_days' => ['Return window in days', 'number', true, 'Enter the number of days after a purchase that returns are allowed.'],
         'approval_threshold_minor' => ['Approval threshold in minor currency units', 'number', true, 'Enter the approval threshold in the smallest unit of your base currency.'],
+        'cash_variance_threshold_minor' => ['Cash drawer variance review threshold in minor units', 'number', false, 'A drawer shortage or excess at or above this amount needs manager review at reconciliation. Leave blank to use the approval threshold.'],
     ];
     $fieldClass = 'app-input';
     $panelClass = 'app-panel scroll-mt-24 p-5 sm:p-6';

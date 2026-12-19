@@ -2,6 +2,7 @@
 
 namespace App\Domain\Identity\Services;
 
+use App\Shared\Support\AuditRedactor;
 use Illuminate\Support\Facades\DB;
 
 final class IdentityAudit
@@ -16,7 +17,7 @@ final class IdentityAudit
             'actor_id' => $actorId,
             'subject_user_id' => $subjectUserId,
             'action' => $action,
-            'details' => json_encode($details, JSON_THROW_ON_ERROR),
+            'details' => AuditRedactor::encode($details),
             'created_at' => now(),
         ]);
     }

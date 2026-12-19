@@ -38,6 +38,7 @@ enum PermissionCode: string
     case SalesApprove = 'sales.approve';
 
     case ReceiptsPrint = 'receipts.print';
+    case ReceiptsReprint = 'receipts.reprint';
 
     case ReportsView = 'reports.view';
     case ReportsExport = 'reports.export';
@@ -107,10 +108,12 @@ enum PermissionCode: string
     case PosView = 'pos.view';
     case PosCartManage = 'pos.cart.manage';
     case PosComplete = 'pos.complete';
+    case PosCustomersRegister = 'pos.customers.register';
 
     case SalesView = 'sales.view';
     case SalesOrdersManage = 'sales.orders.manage';
     case SalesInvoicesPost = 'sales.invoices.post';
+    case SalesInvoicesVoid = 'sales.invoices.void';
     case SalesDispatchPost = 'sales.dispatch.post';
 
     case PaymentsView = 'payments.view';
@@ -136,4 +139,8 @@ enum PermissionCode: string
 
     case ValuationView = 'valuation.view';
     case ValuationAdjust = 'valuation.adjust';
+    case ValuationPeriodsManage = 'valuation.periods.manage';
+
+    case PeriodsReopen = 'administration.periods.reopen';
+    case JobsView = 'administration.jobs.view';
 }

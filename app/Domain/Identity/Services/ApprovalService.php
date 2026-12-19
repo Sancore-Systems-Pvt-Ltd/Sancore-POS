@@ -21,17 +21,8 @@ final class ApprovalService
     ): Approval {
         $approval = Approval::query()->with('permission')->lockForUpdate()->findOrFail($approvalId);
 
-        $matches = $approval->requester_id === $requester->id
-            && $approval->permission?->code === $permission->value
-            && $approval->status === 'approved'
-            && $approval->consumed_at === null
-            && ($approval->expires_at === null || $approval->expires_at->isFuture())
-            && ($approval->location_id === null || $approval->location_id === $locationId)
-            && ($approval->register_id === null || $approval->register_id === $registerId)
-            && ($approval->amount_minor === null || $approval->amount_minor === $amountMinor);
-
-        if (! $matches) {
-            throw new BusinessRuleException('The selected approval does not authorize this exact action.');
+        if (! $this->matches($approval, $requester, $permission, $locationId, $registerId, $amountMinor)) {
+            throw new BusinessRuleException('The selected approval does not authorize this exact action.', 'approval_mismatch');
         }
 
         $approval->forceFill(['status' => 'consumed', 'consumed_at' => now()])->save();
@@ -41,5 +32,31 @@ final class ApprovalService
         ]);
 
         return $approval;
+    }
+
+    /** Validates an approval for a preview (such as a live POS quote) without consuming it. */
+    public function check(
+        User $requester,
+        int $approvalId,
+        PermissionCode $permission,
+        ?int $locationId,
+        ?int $registerId,
+        ?int $amountMinor,
+    ): bool {
+        $approval = Approval::query()->with('permission')->find($approvalId);
+
+        return $approval !== null && $this->matches($approval, $requester, $permission, $locationId, $registerId, $amountMinor);
+    }
+
+    private function matches(Approval $approval, User $requester, PermissionCode $permission, ?int $locationId, ?int $registerId, ?int $amountMinor): bool
+    {
+        return $approval->requester_id === $requester->id
+            && $approval->permission?->code === $permission->value
+            && $approval->status === 'approved'
+            && $approval->consumed_at === null
+            && ($approval->expires_at === null || $approval->expires_at->isFuture())
+            && ($approval->location_id === null || $approval->location_id === $locationId)
+            && ($approval->register_id === null || $approval->register_id === $registerId)
+            && ($approval->amount_minor === null || $approval->amount_minor === $amountMinor);
     }
 }

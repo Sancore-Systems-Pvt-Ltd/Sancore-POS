@@ -2,6 +2,7 @@
 
 namespace App\Organization;
 
+use App\Shared\Support\AuditRedactor;
 use Illuminate\Support\Facades\DB;
 
 final class SetupAudit
@@ -13,7 +14,7 @@ final class SetupAudit
             'action' => $action,
             'subject_type' => $subject,
             'subject_id' => $id,
-            'details' => json_encode($details, JSON_THROW_ON_ERROR),
+            'details' => AuditRedactor::encode($details),
             'created_at' => now(),
         ]);
     }
