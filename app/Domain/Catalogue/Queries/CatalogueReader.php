@@ -164,6 +164,7 @@ final class CatalogueReader
             'id' => (int) $item->id,
             'type' => $item->type,
             'name' => $item->name,
+            'model' => $item->model,
             'description' => $item->description,
             'category' => ['id' => (int) $item->category_id, 'name' => $item->category_name, 'path' => $this->categoryPath((int) $item->category_id)],
             'brand' => $item->brand_id ? ['id' => (int) $item->brand_id, 'name' => $item->brand_name] : null,
