@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Administration\HealthController;
 use App\Http\Middleware\EnsureActiveIdentity;
 use App\Http\Middleware\EnsureValidAuthSession;
 use App\Http\Middleware\ReportMetadata;
@@ -10,12 +11,18 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // Authenticated availability check for hosted monitoring (NFR-06). Registered outside the web group so a
+        // monitor polling every minute creates no session or cookies.
+        then: function (): void {
+            Route::middleware('throttle:60,1')->get('/health', HealthController::class)->name('health');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [ReportMetadata::class]);

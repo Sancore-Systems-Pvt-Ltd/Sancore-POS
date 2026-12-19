@@ -3,7 +3,7 @@
 ## 1. Production Environment Requirements
 - Serve from `public/` over **HTTPS** (`APP_URL=https://...`).
 - Set `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`.
-- Inject database credentials, `APP_KEY`, mail credentials, and `POS_BACKUP_PATH` from the deployment secret store (never commit `.env`).
+- Inject database credentials, `APP_KEY`, mail credentials, `POS_BACKUP_PATH` and `POS_HEALTH_TOKEN` from the deployment secret store (never commit `.env`).
 - Disable PHP exception trace arguments in production (`zend.exception_ignore_args=On`).
 
 ## 2. Repeatable Deployment Steps
@@ -22,11 +22,20 @@ php artisan queue:restart
 - Run `php artisan schedule:run` every minute via cron / Windows Task Scheduler for daily `pos:backup` (`02:00`) and 30-day `pos:backup-prune`.
 - Run `php artisan queue:work --tries=3 --timeout=120` under Supervisor / systemd / Windows service for background report exports (`NFR-03`).
 
-## 4. Staging Acceptance Environment
-- Provision a separate staging database and `APP_ENV=staging` with representative data.
-- Verify `/up` health endpoint returns `200 OK` and run `php artisan test` on the staging release tag before promoting to production.
+## 4. Availability Monitoring (`NFR-06`, `NFR-18`)
+- Generate a long random token (`php -r "echo bin2hex(random_bytes(32));"`), set it as `POS_HEALTH_TOKEN`, and give it only to the monitoring service. With no token the endpoint returns `404`.
+- Configure the monitor to call `GET https://<host>/health` every 60 seconds with the header `Authorization: Bearer <token>`. It is throttled to 60 requests a minute and creates no session.
+- `200` with `"status":"ok"`: all checks passed. `200` with `"status":"degraded"`: the POS is serving sales but an administrator must act (see the `warn` check). `503` with `"status":"fail"`: the database, cache or private storage is not working, so count the minute as unavailable. Any other response or a timeout also counts as unavailable.
+- Checks: database (reads `business_settings`), cache write/read, private storage write/read, queue (oldest waiting job over `POS_HEALTH_QUEUE_MAX_WAIT_MINUTES`, default 15, or any failed job in 24 hours), and backup (newest archive in `POS_BACKUP_PATH` older than `POS_HEALTH_BACKUP_MAX_AGE_HOURS`, default 26).
+- Alert on `503` and on `degraded`. Availability for the month = minutes not unavailable ÷ minutes in the month, excluding agreed maintenance windows; the target is 99.5%. Record the monitoring service, its owner and the monthly figure.
+- Failed checks are logged as `Health check failed.` with the check name and exception type (no exception text).
+- `/up` stays as Laravel's unauthenticated liveness probe for the load balancer; it does not check the database.
 
-## 5. Rollback & Forward-Recovery Procedure
+## 5. Staging Acceptance Environment
+- Provision a separate staging database and `APP_ENV=staging` with representative data.
+- Verify `/health` returns `200` with `"status":"ok"` using the staging token, and run `php artisan test` on the staging release tag before promoting to production.
+
+## 6. Rollback & Forward-Recovery Procedure
 1. **Before deploying:** Run `php artisan pos:backup /secure/path/pre-deploy.zip`.
 2. **If application code fails without destructive migration:** Check out the previous release tag, run `composer install --no-dev`, `npm run build`, `php artisan config:cache`, `route:cache`, `view:cache`, and `queue:restart`.
 3. **If a migration must be reverted:** Restore the pre-deploy backup into a clean schema via `php artisan pos:restore /secure/path/pre-deploy.zip --verify-only` followed by `pos:restore`, or apply a tested forward-fix migration.

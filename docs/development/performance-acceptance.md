@@ -6,7 +6,7 @@
 - **`NFR-03` Dashboard & monthly reports:** `< 5s` at 95th percentile; long exports run asynchronously via `?async=1` (`ExportReportJob`) and download from `/reports/export-jobs/{exportId}`.
 - **`NFR-04` Concurrency:** Final-unit race test verified in `CounterPosAcceptanceTest::test_at10_last_unit_cannot_be_sold_twice_from_two_registers`.
 - **`NFR-05` Atomic posting & retry:** Verified in `CounterPosAcceptanceTest::test_at10_completion_is_idempotent_and_recoverable`.
-- **`NFR-06` Availability (99.5% monthly):** Monitored via `GET /up` synthetic health checks every 60 seconds; hosting owner maintains MariaDB, PHP-FPM/web server, queue worker, and daily backup schedule.
+- **`NFR-06` Availability (99.5% monthly):** Measured by an authenticated synthetic check, `GET /health` with `Authorization: Bearer <POS_HEALTH_TOKEN>`, every 60 seconds (database, cache, private storage, queue and backup age; `503` = unavailable). Setup and the availability formula are in [deployment-runbook.md](deployment-runbook.md#4-availability-monitoring-nfr-06-nfr-18); tests in `tests/Feature/Ops/HealthCheckTest.php`. The hosting owner maintains MariaDB, PHP-FPM/web server, queue worker, daily backup schedule and the monitoring service. Still to do: choose the hosting and monitoring service, name the owner, and record a month of results.
 
 ## Local capacity benchmark (`tests/Feature/Perf/CapacityBenchmarkTest.php`)
 
