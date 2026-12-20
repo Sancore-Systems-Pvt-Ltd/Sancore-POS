@@ -36,6 +36,7 @@ final class CatalogueWriter
                 $itemId = DB::table('items')->insertGetId([
                     'type' => $data['type'],
                     'name' => trim($data['name']),
+                    'model' => $this->optionalText($data['model'] ?? null),
                     'description' => $data['description'] ?? null,
                     'category_id' => $data['category_id'],
                     'brand_id' => $data['brand_id'] ?? null,
@@ -86,6 +87,7 @@ final class CatalogueWriter
 
             DB::table('items')->where('id', $itemId)->update([
                 'name' => trim($data['name']),
+                'model' => array_key_exists('model', $data) ? $this->optionalText($data['model']) : $item->model,
                 'description' => $data['description'] ?? null,
                 'category_id' => $data['category_id'],
                 'brand_id' => $data['brand_id'] ?? null,
@@ -102,7 +104,7 @@ final class CatalogueWriter
             ]);
 
             $this->audit->record($actor->id, 'item_updated', 'item', $itemId, [
-                'fields' => ['name', 'description', 'category_id', 'brand_id', 'unit_id', 'defaults'],
+                'fields' => ['name', 'model', 'description', 'category_id', 'brand_id', 'unit_id', 'defaults'],
             ]);
         }, 3);
     }
@@ -424,5 +426,12 @@ final class CatalogueWriter
         }
 
         throw $exception;
+    }
+
+    private function optionalText(?string $value): ?string
+    {
+        $value = $value === null ? null : trim($value);
+
+        return $value === '' ? null : $value;
     }
 }

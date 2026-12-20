@@ -15,6 +15,7 @@ use App\Http\Controllers\Catalogue\ItemController;
 use App\Http\Controllers\Catalogue\ItemStatusController;
 use App\Http\Controllers\Catalogue\ProductImageController;
 use App\Http\Controllers\Catalogue\ReferenceDataController;
+use App\Http\Controllers\Catalogue\StickerController;
 use App\Http\Controllers\Catalogue\VariantController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Data\DataManagementController;
@@ -277,6 +278,13 @@ Route::prefix('sample-sales')->name('setup-sales.')
             ->middleware('permission:sales.setup.view')->whereNumber('sale')->name('receipt');
     });
 
+Route::prefix('catalogue/stickers')->name('stickers.')
+    ->middleware(['auth', 'identity.active', 'identity.session', 'permission:catalogue.stickers.print'])
+    ->group(function () {
+        Route::get('/', [StickerController::class, 'index'])->name('index');
+        Route::get('/print', [StickerController::class, 'print'])->name('print');
+    });
+
 Route::prefix('catalogue')->name('catalogue.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
@@ -284,6 +292,8 @@ Route::prefix('catalogue')->name('catalogue.')
             ->middleware('permission:catalogue.view')->name('index');
         Route::get('/barcodes/resolve', BarcodeController::class)
             ->middleware('permission:catalogue.view')->name('barcodes.resolve');
+        Route::patch('/items/{item}/model', [ItemController::class, 'updateModel'])
+            ->middleware('permission:catalogue.items.update')->whereNumber('item')->name('items.model');
         Route::get('/items', [ItemController::class, 'index'])
             ->middleware('permission:catalogue.view')->name('items.index');
         Route::post('/items', [ItemController::class, 'store'])

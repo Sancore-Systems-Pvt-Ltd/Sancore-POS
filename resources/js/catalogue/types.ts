@@ -20,6 +20,7 @@ export interface CatalogueBootstrap {
         manageReferenceData: boolean;
         viewPurchasePrices: boolean;
         manageSettings: boolean;
+        printStickers: boolean;
     };
     categories: ReferenceRecord[];
     brands: ReferenceRecord[];
@@ -45,6 +46,7 @@ export interface CatalogueItem {
     id: number;
     type: ItemType;
     name: string;
+    model: string | null;
     description: string | null;
     category: { id: number; name: string; path: string };
     brand: { id: number; name: string } | null;

@@ -86,6 +86,7 @@ class IdentitySeeder extends Seeder
         );
 
         $this->syncRole(RoleCode::StoreManager, [
+            PermissionCode::CatalogueStickersPrint->value,
             PermissionCode::OrganizationView->value,
             PermissionCode::OrganizationUpdate->value,
             PermissionCode::ScopesAssign->value,
@@ -199,6 +200,7 @@ class IdentitySeeder extends Seeder
 
         $this->syncRole(RoleCode::InventoryOfficer, [
             PermissionCode::CatalogueView->value,
+            PermissionCode::CatalogueStickersPrint->value,
             PermissionCode::CatalogueItemsCreate->value,
             PermissionCode::CatalogueItemsUpdate->value,
             PermissionCode::CatalogueItemsDeactivate->value,
@@ -251,6 +253,7 @@ class IdentitySeeder extends Seeder
         ]);
 
         $this->syncRole(RoleCode::PurchasingOfficer, [
+            PermissionCode::CatalogueStickersPrint->value,
             PermissionCode::PurchasingView->value,
             PermissionCode::PurchaseOrdersCreate->value,
             PermissionCode::PurchaseOrdersUpdate->value,

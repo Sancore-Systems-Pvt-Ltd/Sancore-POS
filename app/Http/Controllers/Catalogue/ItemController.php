@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Catalogue;
 
 use App\Domain\Catalogue\Actions\CatalogueWriter;
 use App\Domain\Catalogue\Queries\CatalogueReader;
+use App\Domain\Catalogue\Services\CatalogueAudit;
 use App\Domain\Identity\Enums\PermissionCode;
 use App\Domain\Identity\Services\AuthorizationService;
 use App\Http\Requests\Catalogue\StoreItemRequest;
 use App\Http\Requests\Catalogue\UpdateItemRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ItemController
 {
@@ -55,5 +57,17 @@ class ItemController
             $item,
             $authorization->allows($request->user(), PermissionCode::CataloguePurchasePricesView),
         )]);
+    }
+
+    /** The model printed on shelf stickers; editable without resending the whole item. */
+    public function updateModel(Request $request, int $item, CatalogueReader $reader, CatalogueAudit $audit, AuthorizationService $authorization): JsonResponse
+    {
+        $data = $request->validate(['model' => ['nullable', 'string', 'max:120']]);
+        abort_unless(DB::table('items')->where('id', $item)->exists(), 404);
+        $model = trim((string) ($data['model'] ?? ''));
+        DB::table('items')->where('id', $item)->update(['model' => $model === '' ? null : $model, 'updated_at' => now()]);
+        $audit->record($request->user()->id, 'item_updated', 'item', $item, ['fields' => ['model']]);
+
+        return response()->json(['data' => $reader->item($item, $authorization->allows($request->user(), PermissionCode::CataloguePurchasePricesView))]);
     }
 }

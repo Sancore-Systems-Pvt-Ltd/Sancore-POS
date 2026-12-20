@@ -43,6 +43,7 @@
         ['label' => 'Stock & supply', 'items' => [
             ['label' => 'Inventory', 'route' => 'inventory.index', 'mark' => 'IN', 'visible' => $user?->can('inventory.view')],
             ['label' => 'Catalogue', 'route' => 'catalogue.index', 'mark' => 'CA', 'visible' => $user?->can('catalogue.view')],
+            ['label' => 'Stickers', 'route' => 'stickers.index', 'mark' => 'ST', 'visible' => $user?->can('catalogue.stickers.print')],
             ['label' => 'Purchasing', 'route' => 'purchasing.index', 'mark' => 'PO', 'visible' => $user?->can('purchasing.view')],
             ['label' => 'Supplier billing', 'route' => 'billing.index', 'mark' => 'BI', 'visible' => $user?->can('billing.view')],
             ['label' => 'Valuation', 'route' => 'valuation.index', 'mark' => 'VA', 'visible' => $user?->can('valuation.view')],

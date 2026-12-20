@@ -65,6 +65,7 @@ enum PermissionCode: string
     case CatalogueReferenceDataManage = 'catalogue.reference_data.manage';
     case CataloguePurchasePricesView = 'catalogue.purchase_prices.view';
     case CatalogueSettingsManage = 'catalogue.settings.manage';
+    case CatalogueStickersPrint = 'catalogue.stickers.print';
 
     case PricingView = 'pricing.view';
     case PricingPriceListsManage = 'pricing.price_lists.manage';

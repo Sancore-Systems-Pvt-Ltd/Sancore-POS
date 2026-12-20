@@ -24,6 +24,7 @@ class CataloguePageController
                 'manageReferenceData' => $authorization->allows($user, PermissionCode::CatalogueReferenceDataManage),
                 'viewPurchasePrices' => $authorization->allows($user, PermissionCode::CataloguePurchasePricesView),
                 'manageSettings' => $authorization->allows($user, PermissionCode::CatalogueSettingsManage),
+                'printStickers' => $authorization->allows($user, PermissionCode::CatalogueStickersPrint),
             ],
             'categories' => DB::table('categories')->orderBy('name')->get(['id', 'parent_id', 'name', 'active']),
             'brands' => DB::table('brands')->orderBy('name')->get(['id', 'name', 'active']),

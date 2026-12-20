@@ -69,9 +69,12 @@ export function CatalogueApp({ bootstrap }: { bootstrap: CatalogueBootstrap }) {
                 <h1 className="app-page-title">Item catalogue</h1>
                 <p className="app-page-description">Manage sellable identity, variants, barcodes, prices and stock tracking rules.</p>
             </div>
-            {bootstrap.permissions.create && <button className={buttonClass} onClick={() => setShowEditor((shown) => !shown)}>
-                {showEditor ? 'Close editor' : 'New item'}
-            </button>}
+            <div className="flex flex-wrap gap-2">
+                {bootstrap.permissions.printStickers && <a className="app-button-secondary" href="/catalogue/stickers">Print stickers</a>}
+                {bootstrap.permissions.create && <button className={buttonClass} onClick={() => setShowEditor((shown) => !shown)}>
+                    {showEditor ? 'Close editor' : 'New item'}
+                </button>}
+            </div>
         </header>
 
         <main className="space-y-6">
@@ -103,11 +106,11 @@ export function CatalogueApp({ bootstrap }: { bootstrap: CatalogueBootstrap }) {
                     <div className="overflow-x-auto"><table className="w-full text-left">
                         <thead className="bg-stone-100 text-sm uppercase"><tr><th className="p-3">Item</th><th className="p-3">Sellable identity</th><th className="p-3">Price</th><th className="p-3">Available</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
                         <tbody>{items.flatMap((item) => item.variants.map((variant, index) => <tr className="border-t border-stone-200 align-top" key={variant.id}>
-                            <td className="p-3">{index === 0 && <><strong>{item.name}</strong><div className="text-sm text-stone-600">{item.category.path} · {item.type}</div></>}</td>
+                            <td className="p-3">{index === 0 && <><strong>{item.name}</strong>{(item.brand || item.model) && <div className="text-sm">{[item.brand?.name, item.model].filter(Boolean).join(' · ')}</div>}<div className="text-sm text-stone-600">{item.category.path} · {item.type}</div></>}</td>
                             <td className="p-3"><strong>{variant.sku}</strong><div className="text-sm text-stone-600">{Object.values(variant.attributes).join(' / ') || 'Default'}</div><div className="text-xs text-stone-500">{variant.identifiers.filter((identifier) => identifier.active).map((identifier) => identifier.value).join(', ')}</div></td>
                             <td className="p-3">{variant.sales_price_minor} <span className="text-xs">{bootstrap.currency} minor</span>{bootstrap.permissions.viewPurchasePrices && <div className="text-xs text-stone-500">Cost {variant.purchase_price_minor ?? '—'}</div>}</td>
                             <td className="p-3">{variant.available_quantity ?? 'Not tracked'}</td>
-                            <td className="p-3">{item.active && variant.active ? 'Active' : 'Inactive'}</td>
+                            <td className="p-3">{item.active && variant.active ? 'Active' : 'Inactive'}{bootstrap.permissions.printStickers && item.active && variant.active && <div><a className="text-sm text-blue-700 underline dark:text-blue-300" href={`/catalogue/stickers?variant=${variant.id}`}>Print sticker</a></div>}</td>
                             <td className="p-3">{index === 0 && <div className="flex flex-col items-start gap-2">{bootstrap.permissions.update && <button className="font-semibold text-blue-700 underline dark:text-blue-300" onClick={() => setSelectedItem(item)}>Manage</button>}{bootstrap.permissions.deactivate && <button className="font-semibold text-blue-700 underline dark:text-blue-300" onClick={() => void changeStatus(item)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}</div>}</td>
                         </tr>))}</tbody>
                     </table></div>}
@@ -124,6 +127,12 @@ function ItemManager({ item, canUpdate, onClose, onChanged, onError }: { item: C
     const [identifierValues, setIdentifierValues] = useState<Record<number, string>>({});
     const [identifierTypes, setIdentifierTypes] = useState<Record<number, string>>({});
     const [uploading, setUploading] = useState<number | null>(null);
+    const [model, setModel] = useState(item.model ?? '');
+    const [savingModel, setSavingModel] = useState(false);
+    const saveModel = async (event: FormEvent) => {
+        event.preventDefault(); setSavingModel(true);
+        try { await axios.patch(`/catalogue/items/${item.id}/model`, { model: model.trim() || null }); onChanged(); } catch (requestError) { onError(errorMessage(requestError)); } finally { setSavingModel(false); }
+    };
     const addIdentifier = async (event: FormEvent, variantId: number) => {
         event.preventDefault();
         try {
@@ -144,6 +153,13 @@ function ItemManager({ item, canUpdate, onClose, onChanged, onError }: { item: C
     };
     return <section className="space-y-5 rounded-xl border border-blue-200 bg-white p-6 dark:border-blue-900 dark:bg-slate-900">
         <div className="flex items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">Manage {item.name}</h2><p className="text-stone-600">Identifiers and private product images belong to a sellable SKU.</p></div><button className="underline" onClick={onClose}>Close</button></div>
+        <div className="flex flex-wrap items-end gap-3">
+            {canUpdate ? <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => void saveModel(event)}>
+                <label>Model (printed on stickers)<input className={inputClass} maxLength={120} value={model} onChange={(event) => setModel(event.target.value)} placeholder="e.g. MX Master 3S" /></label>
+                <button className={buttonClass} disabled={savingModel}>Save model</button>
+            </form> : <p className="text-sm">Model: {item.model ?? '—'}</p>}
+            <a className="app-button-secondary" href={`/catalogue/stickers?${item.variants.filter((variant) => variant.active).map((variant, index) => `lines[${index}][variant_id]=${variant.id}&lines[${index}][quantity]=1`).join('&')}`}>Print stickers</a>
+        </div>
         {item.variants.map((variant) => <article className="rounded-lg border border-stone-200 p-4" key={variant.id}>
             <h3 className="text-lg font-bold">{variant.sku} <span className="text-sm font-normal text-stone-600">{Object.values(variant.attributes).join(' / ')}</span></h3>
             <div className="mt-4 grid gap-5 lg:grid-cols-2">
@@ -161,6 +177,7 @@ function ItemManager({ item, canUpdate, onClose, onChanged, onError }: { item: C
 function ItemEditor({ bootstrap, onCreated, onError }: { bootstrap: CatalogueBootstrap; onCreated: (item: CatalogueItem) => void; onError: (message: string) => void }) {
     const [type, setType] = useState<ItemType>('goods');
     const [name, setName] = useState('');
+    const [model, setModel] = useState('');
     const [description, setDescription] = useState('');
     const [categoryId, setCategoryId] = useState(String(bootstrap.categories.find((entry) => entry.active)?.id ?? ''));
     const [brandId, setBrandId] = useState('');
@@ -189,7 +206,7 @@ function ItemEditor({ bootstrap, onCreated, onError }: { bootstrap: CatalogueBoo
                 preferred_supplier_id: preferredSupplier ? Number(preferredSupplier) : null, returnable, warranty_duration_days: warranty ? Number(warranty) : null,
             };
             const payload = {
-                type, name, description: description || null, category_id: Number(categoryId), brand_id: brandId ? Number(brandId) : null,
+                type, name, model: model.trim() || null, description: description || null, category_id: Number(categoryId), brand_id: brandId ? Number(brandId) : null,
                 unit_id: Number(unitId), defaults,
                 attributes: axes.filter((axis) => axis.name.trim() && axis.values.trim()).map((axis) => ({ name: axis.name.trim(), values: axis.values.split(',').map((value) => value.trim()).filter(Boolean) })),
                 variants: generated.map((variant) => ({ ...defaults, sku: variantInputs[variant.key]?.sku ?? '', attributes: variant.attributes, identifiers: variantInputs[variant.key]?.barcode ? [{ type: 'barcode', value: variantInputs[variant.key].barcode, active: true }] : [], active: true })),
@@ -204,7 +221,8 @@ function ItemEditor({ bootstrap, onCreated, onError }: { bootstrap: CatalogueBoo
         <div className="grid gap-4 md:grid-cols-3">
             <label>Type<select className={inputClass} value={type} onChange={(event) => { const next = event.target.value as ItemType; setType(next); if (next === 'service') setTracking('untracked'); }}><option value="goods">Goods</option><option value="service">Service</option></select></label>
             <label className="md:col-span-2">Name<input className={inputClass} required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
-            <label className="md:col-span-3">Description<textarea className={inputClass} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+            <label>Model<input className={inputClass} maxLength={120} value={model} onChange={(event) => setModel(event.target.value)} placeholder="e.g. MX Master 3S" /></label>
+            <label className="md:col-span-2">Description<textarea className={inputClass} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
             <label>Category<select className={inputClass} required value={categoryId} onChange={(event) => setCategoryId(event.target.value)}><option value="">Choose</option>{bootstrap.categories.filter((entry) => entry.active).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>
             <label>Brand<select className={inputClass} value={brandId} onChange={(event) => setBrandId(event.target.value)}><option value="">No brand</option>{bootstrap.brands.filter((entry) => entry.active).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>
             <label>Unit<select className={inputClass} required value={unitId} onChange={(event) => setUnitId(event.target.value)}><option value="">Choose</option>{bootstrap.units.filter((entry) => entry.active).map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}</select></label>

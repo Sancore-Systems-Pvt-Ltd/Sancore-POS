@@ -30,6 +30,7 @@ class StoreItemRequest extends FormRequest
         return [
             'type' => ['required', Rule::enum(ItemType::class)],
             'name' => ['required', 'string', 'max:160'],
+            'model' => ['nullable', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:5000'],
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
