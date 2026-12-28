@@ -204,6 +204,20 @@ final class CounterPosAcceptanceTest extends TestCase
             'method' => 'POST', 'path' => '/pos/complete', 'actor_id' => $f['cashier2']->id, 'resolved_at' => null]);
     }
 
+    public function test_device_settings_and_card_only_checkout(): void
+    {
+        $f = $this->shop();
+        $session = $this->openSession($f['cashier'], $f['register']);
+        $this->actingAs($f['auditor'])->get('/pos/devices')->assertForbidden();
+        $this->actingAs($f['cashier'])->get('/pos/devices')->assertOk()
+            ->assertSee('Barcode scanner')->assertSee('Cash drawer')->assertDontSee('Test open');
+        $this->postJson('/pos/complete', [
+            'request_key' => (string) Str::uuid(), 'register_id' => $f['register'], 'cash_session_id' => $session,
+            'lines' => [['item_variant_id' => $f['mouse'], 'quantity' => '1']],
+            'tenders' => [['tender_id' => $f['card'], 'amount_minor' => 150000, 'external_reference' => 'AUTH-2']],
+        ])->assertOk()->assertJsonPath('data.open_drawer', false)->assertJsonPath('data.tendered', true);
+    }
+
     public function test_at10_completion_is_idempotent_and_recoverable(): void
     {
         $f = $this->shop();
@@ -215,8 +229,10 @@ final class CounterPosAcceptanceTest extends TestCase
             'tenders' => [['tender_id' => $f['cash'], 'amount_minor' => 150000, 'tendered_minor' => 200000]],
         ];
         $this->actingAs($f['cashier'])->getJson("/pos/completions/{$key}")->assertOk()->assertJsonPath('data.status', 'not_found');
-        $first = $this->postJson('/pos/complete', $sale)->assertOk()->assertJsonPath('data.replayed', false)->json('data');
+        $first = $this->postJson('/pos/complete', $sale)->assertOk()->assertJsonPath('data.replayed', false)
+            ->assertJsonPath('data.open_drawer', true)->json('data');
         $this->postJson('/pos/complete', $sale)->assertOk()->assertJsonPath('data.replayed', true)
+            ->assertJsonMissingPath('data.open_drawer')
             ->assertJsonPath('data.invoice_id', $first['invoice_id'])->assertJsonPath('data.change_minor', 50000);
         $this->getJson("/pos/completions/{$key}")->assertOk()->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.invoice_number', $first['invoice_number']);

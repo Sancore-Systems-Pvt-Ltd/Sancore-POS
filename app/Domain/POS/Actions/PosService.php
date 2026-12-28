@@ -427,7 +427,14 @@ final class PosService
                 'held_cart_id' => $data['held_cart_id'] ?? null, 'approvals' => $flags['consumed_approvals'],
             ]);
 
-            return $this->result($invoiceId, $fulfillmentId, $paymentIds, false);
+            $hasCash = collect($preparedTenders)->contains(
+                fn (array $row): bool => $row['tender']->type === 'cash' && $row['amount'] > 0
+            );
+
+            return $this->result($invoiceId, $fulfillmentId, $paymentIds, false) + [
+                'open_drawer' => $hasCash,
+                'tendered' => collect($preparedTenders)->contains(fn (array $row): bool => $row['amount'] > 0),
+            ];
         }, 3);
     }
 

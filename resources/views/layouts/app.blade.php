@@ -54,6 +54,7 @@
         ]],
     ];
     $settingsItems = [
+        ['label' => 'Connected devices', 'route' => 'pos.devices', 'mark' => 'DV', 'visible' => $user?->can('pos.view')],
         ['label' => 'Business setup', 'route' => 'organization.show', 'mark' => 'BU', 'visible' => $user?->can('manage-organization')],
         ['label' => 'Pricing & tax', 'route' => 'pricing.index', 'mark' => 'PR', 'visible' => $user?->can('pricing.view')],
         ['label' => 'Team & access', 'route' => 'identity.index', 'mark' => 'TM', 'visible' => $user?->can('identity.users.view')],
@@ -63,10 +64,10 @@
         ['label' => 'Audit log', 'route' => 'audit.index', 'mark' => 'AU', 'visible' => $user?->can('identity.audit.view')],
     ];
     $settingsVisible = collect($settingsItems)->contains('visible', true);
-    $settingsActive = request()->routeIs('organization.*', 'pricing.*', 'identity.*', 'setup-sales.*', 'data.*', 'audit.*');
+    $settingsActive = request()->routeIs('pos.devices', 'organization.*', 'pricing.*', 'identity.*', 'setup-sales.*', 'data.*', 'audit.*');
     $current = collect($groups)->flatMap(fn ($group) => collect($group['items'])->map(fn ($item) => $item + ['group' => $group['label']]))
         ->concat(collect($settingsItems)->map(fn ($item) => $item + ['group' => 'Settings']))
-        ->first(fn ($item) => request()->routeIs($item['route'] === 'home' ? 'home' : preg_replace('/\.index$/', '', $item['route']).'*'));
+        ->first(fn ($item) => request()->routeIs(in_array($item['route'], ['home', 'pos.index'], true) ? $item['route'] : preg_replace('/\.index$/', '', $item['route']).'*'));
 @endphp
 
 @if($user)
@@ -87,7 +88,7 @@
                             <div class="space-y-1">
                                 @foreach($group['items'] as $item)
                                     @if($item['visible'])
-                                        @php($active = request()->routeIs($item['route'] === 'home' ? 'home' : preg_replace('/\.index$/', '', $item['route']).'*'))
+                                        @php($active = request()->routeIs(in_array($item['route'], ['home', 'pos.index'], true) ? $item['route'] : preg_replace('/\.index$/', '', $item['route']).'*'))
                                         <a href="{{ route($item['route']) }}" @class(['app-nav-link', 'app-nav-link-active' => $active]) @if($active) aria-current="page" @endif>
                                             <span class="app-nav-mark">{{ $item['mark'] }}</span><span>{{ $item['label'] }}</span>@if(! empty($item['badge']))<span class="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{{ $item['badge'] }}<span class="sr-only"> need attention</span></span>@endif
                                         </a>

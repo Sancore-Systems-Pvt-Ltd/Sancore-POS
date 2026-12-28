@@ -1,4 +1,5 @@
 import './bootstrap';
+import './pos/settings';
 import './theme';
 import './sidebar';
 import axios from 'axios';

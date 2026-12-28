@@ -1,3 +1,4 @@
+import { afterSale, readScan, scanQueue } from './devices';
 import axios from 'axios';
 import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -93,6 +94,10 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     const [lines, setLines] = useState<CartLine[]>([]);
     const [documentDiscount, setDocumentDiscount] = useState<Discount>(null);
     const [discountApprovalId, setDiscountApprovalId] = useState('');
+    const queue = useMemo(scanQueue, []);
+    const generation = useRef(0);
+    const [lookingUp, setLookingUp] = useState(0);
+    const [drawerError, setDrawerError] = useState(false);
     const [scan, setScan] = useState('');
     const [choices, setChoices] = useState<Item[]>([]);
     const [suggestions, setSuggestions] = useState<Item[]>([]);
@@ -306,10 +311,13 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     const duplicateTender = new Set(tenderRows.map((row) => row.tenderId)).size !== tenderRows.length;
     const creditMinor = toMinor(creditAmount) ?? 0;
     const creditNeedsApproval = creditMinor > 0 && !permissions.allow_credit && !creditApprovalId;
-    const canComplete = Boolean(session && lines.length && quote && !quoting && !quoteError && remaining === 0
+    const canComplete = Boolean(!lookingUp && session && lines.length && quote && !quoting && !quoteError && remaining === 0
         && !tenderProblems.length && !duplicateTender && !creditNeedsApproval && !pending && !busy);
 
     const resetSale = () => {
+        generation.current++;
+        setScan('');
+        setChoices([]);
         setLines([]);
         setDocumentDiscount(null);
         setDiscountApprovalId('');
@@ -327,7 +335,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     };
 
     const available = (item: Item) => Number(item.availability[String(registerId)] ?? 0);
-    const add = (item: Item, serialId?: number) => {
+    const add = (item: Item, serialId?: number, scanned = false) => {
         if (available(item) <= 0) {
             notify(`${item.name} is not available at ${register?.name ?? 'this register'}.`, 'error');
             return;
@@ -351,6 +359,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
             }
             return [...current, { key: uid(), item, quantity: '1', serialIds: [], override: null, discount: null }];
         });
+        if (scanned) return;
         setScan('');
         setChoices([]);
         setSuggestions([]);
@@ -360,20 +369,34 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
     };
 
     // Scans resolve on the server so the counter never downloads the whole catalogue (NFR-01, FR-POS-02).
-    const scanItem = async (event: FormEvent) => {
+    const scanItem = (event: FormEvent) => {
         event.preventDefault();
-        const code = scan.trim();
+        if (busy || pending) return;
+        const code = readScan(scan);
         if (!code || !registerId) return;
         if (activeIndex >= 0 && suggestions[activeIndex]) {
             add(suggestions[activeIndex]);
             return;
         }
+        setScan('');
+        setSuggestOpen(false);
+        setActiveIndex(-1);
+        const current = generation.current;
+        setLookingUp(count => count + 1);
+        void queue(async () => {
+            if (generation.current !== current) return;
+            await lookup(code, current);
+        }).finally(() => setLookingUp(count => count - 1));
+    };
+
+    const lookup = async (code: string, current: number) => {
         try {
             const exact = (await axios.get(routes.item_lookup, { params: { register_id: registerId, code } })).data;
+            if (generation.current !== current) return;
             const matches: Item[] = exact.data;
             const serialId: number | null = exact.meta?.serial_holding_id ?? null;
             if (matches.length === 1) {
-                add(matches[0], serialId ?? undefined);
+                add(matches[0], serialId ?? undefined, true);
                 return;
             }
             if (matches.length > 1) {
@@ -382,10 +405,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                 return;
             }
             const searched: Item[] = (await axios.get(routes.items, { params: { register_id: registerId, q: code, limit: 12 } })).data.data;
-            if (searched.length === 1) {
-                add(searched[0]);
-                return;
-            }
+            if (generation.current !== current) return;
             setChoices(searched);
             notify(searched.length ? 'Choose an item from the search results.' : 'No item matches that barcode, serial, SKU or name.', 'error');
         } catch (error) {
@@ -527,6 +547,12 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
         try {
             const response = await axios.post(routes.complete, payload);
             finishSale(response.data.data);
+            setDrawerError(false);
+            try {
+                await afterSale(response.data.data);
+            } catch {
+                setDrawerError(true);
+            }
         } catch (error) {
             if (axios.isAxiosError(error) && error.response && error.response.status < 500) {
                 // The server rejected the sale; nothing was posted, so the cart can be corrected and retried.
@@ -720,7 +746,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                     <form onSubmit={scanItem} className="flex gap-2">
                         <div className="relative min-w-0 flex-1">
                             <label className="sr-only" htmlFor="pos-item-search">Barcode, serial, SKU or item name</label>
-                            <input id="pos-item-search" ref={scanRef} autoFocus value={scan} onChange={(event) => setScan(event.target.value)} onKeyDown={onSearchKey}
+                            <input id="pos-item-search" ref={scanRef} autoFocus value={scan} onChange={(event) => { setActiveIndex(-1); setScan(event.target.value); }} onKeyDown={onSearchKey}
                                 onFocus={() => { if (suggestions.length) setSuggestOpen(true); }} onBlur={() => window.setTimeout(() => setSuggestOpen(false), 150)}
                                 placeholder="Scan barcode or serial, enter SKU, or type a name" className="app-input mt-0 w-full" autoComplete="off"
                                 role="combobox" aria-autocomplete="list" aria-expanded={suggestOpen && suggestions.length > 0} aria-controls="pos-suggestions"
@@ -728,7 +754,7 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
                             {suggestOpen && scan.trim().length >= 2 && <ul id="pos-suggestions" role="listbox" aria-label="Suggested items"
                                 className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
                                 {suggestions.length ? suggestions.map((item, index) => <li key={item.id} id={`pos-suggestion-${item.id}`} role="option" aria-selected={index === activeIndex} aria-disabled={available(item) <= 0}
-                                    onMouseDown={(event) => { event.preventDefault(); add(item); }} onMouseEnter={() => setActiveIndex(index)}
+                                    onMouseDown={(event) => { event.preventDefault(); add(item); }}
                                     className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${index === activeIndex ? 'bg-blue-50 dark:bg-blue-950/50' : ''} ${available(item) <= 0 ? 'opacity-60' : ''}`}>
                                     <span className="min-w-0"><span className="block truncate font-semibold">{item.name}</span>
                                         <span className="block truncate text-xs text-[var(--app-muted)]">{item.sku}{item.brand_name ? ` · ${item.brand_name}` : ''}{item.category_name ? ` · ${item.category_name}` : ''}</span></span>
@@ -954,6 +980,8 @@ export function PosApp({ bootstrap }: { bootstrap: Bootstrap }) {
 
                 <button type="button" disabled={!canComplete} onClick={complete} className="min-h-12 w-full rounded-xl bg-blue-500 px-4 text-lg font-bold text-white hover:bg-blue-400 focus:outline-none focus:ring-4 focus:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-40">{busy ? 'Processing…' : 'Complete sale (F8)'}</button>
                 <button type="button" disabled={busy || !lines.length} onClick={hold} className="min-h-11 w-full rounded-xl border border-slate-600 px-4 font-semibold text-slate-200 hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-40">Hold cart (F9)</button>
+                {lookingUp > 0 && <p role="status">Looking up {lookingUp} item(s)...</p>}
+                {drawerError && <p role="alert">Sale recorded. Check the drawer manually and review Connected devices. Do not repeat the sale.</p>}
                 {message && <p role="status" aria-live="polite" className={`rounded-lg border p-3 text-sm ${messageTone === 'error' ? 'border-red-700 bg-red-950/60 text-red-100' : 'border-emerald-700 bg-emerald-950/50 text-emerald-100'}`}>{messageTone === 'error' ? '✕ ' : '✓ '}{message}</p>}
                 {lastSale && <div className="rounded-lg border border-slate-700 p-3 text-sm">
                     <p className="font-semibold">Last sale {lastSale.invoice_number} · {money(lastSale.total_minor)}</p>
