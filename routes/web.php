@@ -464,6 +464,7 @@ Route::prefix('pos')->name('pos.')
     ->middleware(['auth', 'identity.active', 'identity.session'])
     ->group(function () {
         Route::get('/', [PosController::class, 'index'])->middleware('permission:pos.view')->name('index');
+        Route::view('/devices', 'pos.devices')->middleware('permission:pos.view')->name('devices');
         Route::get('/items', [PosController::class, 'items'])->middleware('permission:pos.view')->name('items');
         Route::get('/items/lookup', [PosController::class, 'lookup'])->middleware('permission:pos.view')->name('items.lookup');
         Route::get('/carts', [PosController::class, 'carts'])->middleware('permission:pos.cart.manage')->name('carts.index');
